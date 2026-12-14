@@ -1,0 +1,1847 @@
+<script>
+/* ============================================================================
+ * Game 4: どうるいこう・ブロック合体＆因数分解パズル
+ * Global: window.MathGameAlgebraDrop
+ * Contract: mount(container, config, callbacks) -> { destroy() }
+ * ========================================================================== */
+(function () {
+  "use strict";
+
+  const STYLE_ID = "mg-algebra-drop-styles";
+
+  function injectStyles() {
+    if (document.getElementById(STYLE_ID)) return;
+    const style = document.createElement("style");
+    style.id = STYLE_ID;
+    style.textContent = `
+      .mg-ad-root {
+        position: relative;
+        font-family: "Hiragino Kaku Gothic ProN", "Yu Gothic", "Meiryo", system-ui, -apple-system, sans-serif;
+        color: #f8fafc;
+        background: linear-gradient(160deg, #0f172a 0%, #1e1b4b 55%, #172554 100%);
+        border-radius: 20px;
+        padding: 16px;
+        box-shadow: 0 18px 45px rgba(15, 23, 42, 0.45);
+        border: 2px solid rgba(129, 140, 248, 0.35);
+        overflow: hidden;
+        user-select: none;
+        max-width: 920px;
+        margin: 0 auto;
+        box-sizing: border-box;
+      }
+      .mg-ad-root *, .mg-ad-root *::before, .mg-ad-root *::after {
+        box-sizing: border-box;
+      }
+      .mg-ad-root.is-fever {
+        border-color: #fbbf24;
+        box-shadow: 0 0 28px rgba(251, 191, 36, 0.5), 0 18px 45px rgba(15, 23, 42, 0.55);
+      }
+
+      /* Common HUD */
+      .mg-ad-hud {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        background: rgba(15, 23, 42, 0.65);
+        border: 1px solid rgba(148, 163, 184, 0.25);
+        border-radius: 14px;
+        padding: 10px 14px;
+        margin-bottom: 12px;
+      }
+      .mg-ad-hud-left, .mg-ad-hud-center, .mg-ad-hud-right {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        flex-wrap: wrap;
+      }
+      .mg-ad-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 5px 12px;
+        border-radius: 999px;
+        font-weight: 800;
+        font-size: 13px;
+        background: rgba(30, 41, 59, 0.9);
+        border: 1px solid rgba(148, 163, 184, 0.3);
+        color: #e2e8f0;
+      }
+      .mg-ad-pill-score {
+        background: linear-gradient(135deg, #1e3a8a, #312e81);
+        border-color: rgba(96, 165, 250, 0.5);
+        color: #fef08a;
+      }
+      .mg-ad-pill-combo {
+        background: linear-gradient(135deg, #b45309, #ea580c);
+        border-color: #fdba74;
+        color: #fff;
+        transition: transform 0.2s ease;
+      }
+      .mg-ad-pill-combo.bump {
+        transform: scale(1.18);
+      }
+      .mg-ad-fever-badge {
+        display: none;
+        align-items: center;
+        gap: 4px;
+        padding: 5px 12px;
+        border-radius: 999px;
+        font-weight: 900;
+        font-size: 13px;
+        background: linear-gradient(90deg, #f59e0b, #ef4444, #ec4899, #8b5cf6);
+        background-size: 200% 100%;
+        animation: mgAdRainbow 1.6s linear infinite;
+        color: #fff;
+        box-shadow: 0 0 14px rgba(245, 158, 11, 0.7);
+      }
+      .mg-ad-root.is-fever .mg-ad-fever-badge {
+        display: inline-flex;
+      }
+      @keyframes mgAdRainbow {
+        0% { background-position: 0% 50%; }
+        100% { background-position: 200% 50%; }
+      }
+      .mg-ad-hearts {
+        display: inline-flex;
+        gap: 4px;
+        font-size: 18px;
+        letter-spacing: 1px;
+      }
+      .mg-ad-heart-lost {
+        opacity: 0.22;
+        filter: grayscale(1);
+      }
+      .mg-ad-prog-wrap {
+        width: 110px;
+        height: 8px;
+        border-radius: 999px;
+        background: rgba(148, 163, 184, 0.22);
+        overflow: hidden;
+      }
+      .mg-ad-prog-fill {
+        height: 100%;
+        background: linear-gradient(90deg, #38bdf8, #818cf8);
+        border-radius: 999px;
+        transition: width 0.35s ease;
+      }
+      .mg-ad-btn {
+        cursor: pointer;
+        border: none;
+        border-radius: 10px;
+        padding: 7px 13px;
+        font-size: 13px;
+        font-weight: 800;
+        transition: transform 0.12s ease, filter 0.15s ease, box-shadow 0.15s ease;
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+      }
+      .mg-ad-btn:hover { filter: brightness(1.1); transform: translateY(-1px); }
+      .mg-ad-btn:active { transform: translateY(1px) scale(0.97); }
+      .mg-ad-btn-hint {
+        background: linear-gradient(135deg, #f59e0b, #d97706);
+        color: #fff;
+        box-shadow: 0 3px 10px rgba(245, 158, 11, 0.35);
+      }
+      .mg-ad-btn-finish {
+        background: linear-gradient(135deg, #10b981, #059669);
+        color: #fff;
+      }
+      .mg-ad-btn-exit {
+        background: rgba(71, 85, 105, 0.85);
+        color: #e2e8f0;
+        border: 1px solid rgba(148, 163, 184, 0.35);
+      }
+
+      /* Partner Avatar Speech Bar */
+      .mg-ad-partner {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        margin-bottom: 12px;
+      }
+      .mg-ad-avatar {
+        width: 46px;
+        height: 46px;
+        border-radius: 14px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 25px;
+        flex-shrink: 0;
+        border: 2px solid rgba(255, 255, 255, 0.5);
+        box-shadow: 0 4px 14px rgba(0, 0, 0, 0.3);
+        transition: transform 0.2s ease;
+      }
+      .mg-ad-avatar.cheer {
+        animation: mgAdBounce 0.45s ease;
+      }
+      @keyframes mgAdBounce {
+        0%, 100% { transform: translateY(0) scale(1); }
+        40% { transform: translateY(-8px) scale(1.1); }
+        70% { transform: translateY(2px) scale(0.96); }
+      }
+      .mg-ad-bubble {
+        position: relative;
+        flex: 1;
+        background: rgba(30, 41, 59, 0.85);
+        border: 1px solid rgba(148, 163, 184, 0.3);
+        border-radius: 14px;
+        padding: 9px 14px;
+        font-size: 13.5px;
+        line-height: 1.45;
+        color: #f1f5f9;
+      }
+      .mg-ad-bubble-name {
+        font-weight: 900;
+        font-size: 11.5px;
+        color: #93c5fd;
+        margin-bottom: 2px;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+      .mg-ad-topic-tag {
+        background: rgba(99, 102, 241, 0.3);
+        border: 1px solid rgba(129, 140, 248, 0.45);
+        color: #c7d2fe;
+        padding: 1px 8px;
+        border-radius: 999px;
+        font-size: 11px;
+        font-weight: 800;
+      }
+
+      /* Hint Drawer */
+      .mg-ad-hint-box {
+        display: none;
+        background: linear-gradient(135deg, rgba(245, 158, 11, 0.18), rgba(217, 119, 6, 0.12));
+        border: 1.5px solid rgba(251, 191, 36, 0.55);
+        border-radius: 12px;
+        padding: 10px 14px;
+        margin-bottom: 12px;
+        font-size: 13.5px;
+        color: #fef3c7;
+        animation: mgAdFadeIn 0.2s ease;
+      }
+      .mg-ad-hint-box.open { display: block; }
+      @keyframes mgAdFadeIn {
+        from { opacity: 0; transform: translateY(-4px); }
+        to { opacity: 1; transform: translateY(0); }
+      }
+
+      /* Mode Banner & Prompt */
+      .mg-ad-prompt-card {
+        background: rgba(15, 23, 42, 0.72);
+        border: 1px solid rgba(129, 140, 248, 0.35);
+        border-radius: 14px;
+        padding: 12px 16px;
+        margin-bottom: 12px;
+        text-align: center;
+      }
+      .mg-ad-prompt-text {
+        font-size: 17px;
+        font-weight: 800;
+        color: #f8fafc;
+        line-height: 1.5;
+      }
+      .mg-ad-sub-guide {
+        font-size: 12.5px;
+        color: #cbd5e1;
+        margin-top: 4px;
+      }
+
+      /* ===== MODE A: COMBINE (FALLING BLOCK LANES) ===== */
+      .mg-ad-queue-strip {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        flex-wrap: wrap;
+        margin-bottom: 10px;
+      }
+      .mg-ad-queue-chip {
+        padding: 4px 10px;
+        border-radius: 8px;
+        font-weight: 800;
+        font-size: 13px;
+        background: rgba(30, 41, 59, 0.8);
+        border: 1px solid rgba(148, 163, 184, 0.3);
+        color: #cbd5e1;
+        transition: all 0.2s ease;
+      }
+      .mg-ad-queue-chip.active {
+        background: linear-gradient(135deg, #6366f1, #8b5cf6);
+        border-color: #e0e7ff;
+        color: #fff;
+        transform: scale(1.1);
+        box-shadow: 0 0 12px rgba(139, 92, 246, 0.55);
+      }
+      .mg-ad-queue-chip.done {
+        opacity: 0.38;
+        text-decoration: line-through;
+      }
+
+      .mg-ad-stage {
+        position: relative;
+        height: 295px;
+        border-radius: 16px;
+        background: radial-gradient(circle at 50% 0%, rgba(56, 189, 248, 0.12), rgba(15, 23, 42, 0.92));
+        border: 2px solid rgba(148, 163, 184, 0.28);
+        overflow: hidden;
+        margin-bottom: 12px;
+      }
+      .mg-ad-lanes {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        height: 100%;
+        position: relative;
+        z-index: 1;
+      }
+      .mg-ad-lane {
+        position: relative;
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+        padding: 10px 8px;
+        cursor: pointer;
+        border-right: 1px dashed rgba(148, 163, 184, 0.25);
+        transition: background 0.16s ease, box-shadow 0.16s ease;
+      }
+      .mg-ad-lane:last-child { border-right: none; }
+      .mg-ad-lane[data-theme="blue"] {
+        background: linear-gradient(180deg, rgba(59, 130, 246, 0.08) 0%, rgba(37, 99, 235, 0.2) 100%);
+      }
+      .mg-ad-lane[data-theme="blue"]:hover, .mg-ad-lane[data-theme="blue"].targeted {
+        background: linear-gradient(180deg, rgba(59, 130, 246, 0.22) 0%, rgba(37, 99, 235, 0.36) 100%);
+      }
+      .mg-ad-lane[data-theme="green"] {
+        background: linear-gradient(180deg, rgba(16, 185, 129, 0.08) 0%, rgba(5, 150, 105, 0.2) 100%);
+      }
+      .mg-ad-lane[data-theme="green"]:hover, .mg-ad-lane[data-theme="green"].targeted {
+        background: linear-gradient(180deg, rgba(16, 185, 129, 0.22) 0%, rgba(5, 150, 105, 0.36) 100%);
+      }
+      .mg-ad-lane[data-theme="orange"] {
+        background: linear-gradient(180deg, rgba(245, 158, 11, 0.08) 0%, rgba(217, 119, 6, 0.2) 100%);
+      }
+      .mg-ad-lane[data-theme="orange"]:hover, .mg-ad-lane[data-theme="orange"].targeted {
+        background: linear-gradient(180deg, rgba(245, 158, 11, 0.22) 0%, rgba(217, 119, 6, 0.36) 100%);
+      }
+      .mg-ad-lane.flash-ok {
+        animation: mgAdLaneFlashOk 0.45s ease;
+      }
+      .mg-ad-lane.flash-bad {
+        animation: mgAdLaneShake 0.4s ease;
+      }
+      @keyframes mgAdLaneFlashOk {
+        0% { box-shadow: inset 0 0 0 3px #4ade80, inset 0 0 35px rgba(74, 222, 128, 0.55); }
+        100% { box-shadow: none; }
+      }
+      @keyframes mgAdLaneShake {
+        0%, 100% { transform: translateX(0); }
+        25% { transform: translateX(-6px); box-shadow: inset 0 0 28px rgba(248, 113, 113, 0.5); }
+        50% { transform: translateX(6px); }
+        75% { transform: translateX(-4px); }
+      }
+
+      .mg-ad-lane-head {
+        text-align: center;
+        pointer-events: none;
+      }
+      .mg-ad-lane-title {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        padding: 4px 10px;
+        border-radius: 999px;
+        font-size: 12.5px;
+        font-weight: 900;
+        background: rgba(15, 23, 42, 0.78);
+        border: 1.5px solid rgba(255, 255, 255, 0.2);
+      }
+      .mg-ad-lane-key {
+        display: inline-block;
+        font-size: 10.5px;
+        padding: 1px 6px;
+        border-radius: 5px;
+        background: rgba(255, 255, 255, 0.14);
+        color: #e2e8f0;
+        margin-left: 3px;
+      }
+
+      .mg-ad-lane-footer {
+        pointer-events: none;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 6px;
+      }
+      .mg-ad-merged-history {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: center;
+        gap: 4px;
+        min-height: 22px;
+      }
+      .mg-ad-mini-block {
+        padding: 2px 7px;
+        border-radius: 6px;
+        font-size: 11.5px;
+        font-weight: 800;
+        background: rgba(15, 23, 42, 0.75);
+        border: 1px solid rgba(255, 255, 255, 0.22);
+        color: #e2e8f0;
+      }
+      .mg-ad-sum-box {
+        width: 92%;
+        text-align: center;
+        padding: 8px 6px;
+        border-radius: 12px;
+        background: rgba(15, 23, 42, 0.88);
+        border: 2px solid rgba(255, 255, 255, 0.25);
+        font-size: 20px;
+        font-weight: 900;
+        letter-spacing: 0.5px;
+        transition: transform 0.2s ease, border-color 0.2s ease;
+      }
+      .mg-ad-sum-box.pop {
+        transform: scale(1.12);
+        border-color: #fde047;
+      }
+      .mg-ad-sum-label {
+        display: block;
+        font-size: 10px;
+        font-weight: 700;
+        color: #94a3b8;
+        margin-bottom: 1px;
+      }
+
+      /* Falling Block */
+      .mg-ad-falling-block {
+        position: absolute;
+        z-index: 5;
+        width: 112px;
+        height: 54px;
+        border-radius: 14px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 24px;
+        font-weight: 900;
+        color: #fff;
+        background: linear-gradient(135deg, #6366f1, #8b5cf6);
+        border: 3px solid #e0e7ff;
+        box-shadow: 0 8px 24px rgba(99, 102, 241, 0.55), inset 0 2px 6px rgba(255, 255, 255, 0.35);
+        pointer-events: none;
+        transform: translate(-50%, 0);
+        transition: left 0.14s cubic-bezier(0.22, 1, 0.36, 1);
+      }
+      .mg-ad-falling-block.bouncing {
+        background: linear-gradient(135deg, #ef4444, #f97316);
+        border-color: #fecaca;
+      }
+      .mg-ad-float-fx {
+        position: absolute;
+        z-index: 9;
+        font-size: 18px;
+        font-weight: 900;
+        color: #fde047;
+        text-shadow: 0 2px 10px rgba(0, 0, 0, 0.7);
+        pointer-events: none;
+        transform: translate(-50%, 0);
+        animation: mgAdFloatUp 0.85s ease-out forwards;
+      }
+      @keyframes mgAdFloatUp {
+        0% { opacity: 1; transform: translate(-50%, 0) scale(0.9); }
+        40% { opacity: 1; transform: translate(-50%, -26px) scale(1.15); }
+        100% { opacity: 0; transform: translate(-50%, -58px) scale(0.95); }
+      }
+
+      /* Confirm Choices Grid */
+      .mg-ad-confirm-panel {
+        background: rgba(15, 23, 42, 0.78);
+        border: 2px solid rgba(56, 189, 248, 0.45);
+        border-radius: 16px;
+        padding: 14px;
+        margin-bottom: 10px;
+        animation: mgAdFadeIn 0.25s ease;
+      }
+      .mg-ad-confirm-title {
+        text-align: center;
+        font-size: 15px;
+        font-weight: 900;
+        color: #7dd3fc;
+        margin-bottom: 10px;
+      }
+      .mg-ad-choices {
+        display: grid;
+        grid-template-columns: repeat(2, 1fr);
+        gap: 10px;
+      }
+      .mg-ad-choice-btn {
+        cursor: pointer;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 12px 14px;
+        border-radius: 13px;
+        background: linear-gradient(145deg, rgba(30, 41, 59, 0.95), rgba(51, 65, 85, 0.88));
+        border: 2px solid rgba(148, 163, 184, 0.35);
+        color: #f8fafc;
+        font-size: 18px;
+        font-weight: 800;
+        text-align: left;
+        transition: transform 0.12s ease, border-color 0.15s ease, background 0.15s ease;
+      }
+      .mg-ad-choice-btn:hover:not(:disabled) {
+        transform: translateY(-2px);
+        border-color: #38bdf8;
+        background: linear-gradient(145deg, rgba(30, 58, 138, 0.92), rgba(49, 46, 129, 0.92));
+      }
+      .mg-ad-choice-btn:disabled { cursor: default; opacity: 0.85; }
+      .mg-ad-choice-btn.is-correct {
+        background: linear-gradient(135deg, #059669, #10b981);
+        border-color: #a7f3d0;
+        color: #fff;
+        box-shadow: 0 0 18px rgba(16, 185, 129, 0.55);
+      }
+      .mg-ad-choice-btn.is-wrong {
+        background: linear-gradient(135deg, #b91c1c, #dc2626);
+        border-color: #fca5a5;
+        color: #fff;
+      }
+      .mg-ad-keycap {
+        width: 26px;
+        height: 26px;
+        border-radius: 7px;
+        background: rgba(255, 255, 255, 0.14);
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 12px;
+        font-weight: 900;
+        flex-shrink: 0;
+      }
+
+      /* ===== MODE B: FACTOR (PAIR MATCH GATES) ===== */
+      .mg-ad-factor-stage {
+        background: radial-gradient(circle at 50% 10%, rgba(168, 85, 247, 0.2), rgba(15, 23, 42, 0.92));
+        border: 2px solid rgba(168, 85, 247, 0.4);
+        border-radius: 16px;
+        padding: 16px;
+        margin-bottom: 12px;
+        position: relative;
+      }
+      .mg-ad-poly-crystal {
+        text-align: center;
+        padding: 14px 18px;
+        border-radius: 16px;
+        background: linear-gradient(135deg, rgba(49, 46, 129, 0.88), rgba(88, 28, 135, 0.82));
+        border: 2px solid rgba(196, 181, 253, 0.55);
+        margin-bottom: 14px;
+        box-shadow: 0 0 24px rgba(139, 92, 246, 0.3);
+        transition: transform 0.3s ease, background 0.3s ease;
+      }
+      .mg-ad-poly-crystal.cracked {
+        background: linear-gradient(135deg, #065f46, #047857);
+        border-color: #6ee7b7;
+        transform: scale(1.04);
+        box-shadow: 0 0 32px rgba(16, 185, 129, 0.65);
+      }
+      .mg-ad-poly-main {
+        font-size: 30px;
+        font-weight: 900;
+        color: #fff;
+        letter-spacing: 1px;
+      }
+      .mg-ad-poly-result {
+        margin-top: 6px;
+        font-size: 24px;
+        font-weight: 900;
+        color: #fef08a;
+        animation: mgAdPopIn 0.38s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+      }
+      @keyframes mgAdPopIn {
+        0% { opacity: 0; transform: scale(0.5); }
+        100% { opacity: 1; transform: scale(1); }
+      }
+
+      .mg-ad-gates-row {
+        display: grid;
+        grid-template-columns: 1fr auto 1fr;
+        gap: 12px;
+        align-items: center;
+        margin-bottom: 14px;
+      }
+      .mg-ad-gate {
+        background: rgba(15, 23, 42, 0.86);
+        border: 2px solid rgba(148, 163, 184, 0.35);
+        border-radius: 14px;
+        padding: 10px 12px;
+        text-align: center;
+        transition: border-color 0.2s ease, box-shadow 0.2s ease;
+      }
+      .mg-ad-gate.match {
+        border-color: #4ade80;
+        box-shadow: 0 0 18px rgba(74, 222, 128, 0.45);
+        background: rgba(6, 78, 59, 0.55);
+      }
+      .mg-ad-gate.mismatch {
+        border-color: #fb923c;
+        background: rgba(124, 45, 18, 0.4);
+      }
+      .mg-ad-gate-title {
+        font-size: 13px;
+        font-weight: 900;
+        color: #cbd5e1;
+        margin-bottom: 4px;
+      }
+      .mg-ad-gate-target {
+        font-size: 22px;
+        font-weight: 900;
+        color: #38bdf8;
+      }
+      .mg-ad-gate-calc {
+        margin-top: 5px;
+        font-size: 13.5px;
+        font-weight: 800;
+        min-height: 20px;
+        color: #fde68a;
+      }
+
+      .mg-ad-slots-box {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 6px;
+      }
+      .mg-ad-slots-formula {
+        display: flex;
+        align-items: center;
+        gap: 5px;
+        font-size: 19px;
+        font-weight: 900;
+        color: #e2e8f0;
+      }
+      .mg-ad-slot {
+        min-width: 54px;
+        height: 44px;
+        border-radius: 12px;
+        border: 2px dashed rgba(196, 181, 253, 0.6);
+        background: rgba(30, 27, 75, 0.85);
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 20px;
+        font-weight: 900;
+        color: #fde047;
+        cursor: pointer;
+        padding: 0 8px;
+        transition: transform 0.12s ease, border-color 0.15s ease;
+      }
+      .mg-ad-slot.filled {
+        border-style: solid;
+        border-color: #a78bfa;
+        background: linear-gradient(135deg, #4f46e5, #7c3aed);
+        color: #fff;
+      }
+      .mg-ad-slot:hover { transform: scale(1.06); }
+      .mg-ad-tries {
+        font-size: 11.5px;
+        color: #cbd5e1;
+        font-weight: 700;
+      }
+
+      .mg-ad-orbs-wrap {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: center;
+        gap: 10px;
+        margin-top: 6px;
+      }
+      .mg-ad-orb {
+        width: 60px;
+        height: 60px;
+        border-radius: 50%;
+        border: 3px solid rgba(255, 255, 255, 0.45);
+        font-size: 20px;
+        font-weight: 900;
+        color: #fff;
+        cursor: pointer;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        box-shadow: 0 6px 16px rgba(0, 0, 0, 0.35), inset 0 3px 8px rgba(255, 255, 255, 0.35);
+        transition: transform 0.14s ease, box-shadow 0.14s ease, opacity 0.15s ease;
+      }
+      .mg-ad-orb.pos {
+        background: radial-gradient(circle at 30% 25%, #38bdf8, #2563eb 75%);
+      }
+      .mg-ad-orb.neg {
+        background: radial-gradient(circle at 30% 25%, #f472b6, #db2777 75%);
+      }
+      .mg-ad-orb.zero {
+        background: radial-gradient(circle at 30% 25%, #94a3b8, #475569 75%);
+      }
+      .mg-ad-orb:hover:not(:disabled) {
+        transform: translateY(-4px) scale(1.08);
+        box-shadow: 0 10px 22px rgba(99, 102, 241, 0.55);
+      }
+      .mg-ad-orb.selected {
+        transform: scale(0.9);
+        opacity: 0.42;
+        border-color: #fde047;
+        box-shadow: 0 0 14px #fde047;
+      }
+      .mg-ad-orb:disabled { cursor: default; }
+
+      .mg-ad-factor-actions {
+        display: flex;
+        justify-content: center;
+        gap: 10px;
+        margin-top: 12px;
+      }
+
+      /* Explanation / Next Feedback Panel */
+      .mg-ad-feedback {
+        display: none;
+        border-radius: 14px;
+        padding: 14px 16px;
+        margin-top: 10px;
+        animation: mgAdFadeIn 0.25s ease;
+      }
+      .mg-ad-feedback.show { display: block; }
+      .mg-ad-feedback.ok {
+        background: linear-gradient(135deg, rgba(6, 95, 70, 0.85), rgba(4, 120, 87, 0.72));
+        border: 2px solid #34d399;
+      }
+      .mg-ad-feedback.ng {
+        background: linear-gradient(135deg, rgba(124, 45, 18, 0.85), rgba(154, 52, 18, 0.72));
+        border: 2px solid #fb923c;
+      }
+      .mg-ad-fb-title {
+        font-size: 16px;
+        font-weight: 900;
+        margin-bottom: 6px;
+      }
+      .mg-ad-fb-body {
+        font-size: 13.5px;
+        line-height: 1.55;
+        color: #f8fafc;
+      }
+      .mg-ad-next-btn {
+        margin-top: 10px;
+        cursor: pointer;
+        border: none;
+        border-radius: 12px;
+        padding: 10px 22px;
+        font-size: 15px;
+        font-weight: 900;
+        background: linear-gradient(135deg, #38bdf8, #6366f1);
+        color: #fff;
+        box-shadow: 0 5px 15px rgba(56, 189, 248, 0.4);
+      }
+      .mg-ad-next-btn:hover { filter: brightness(1.1); }
+
+      @media (max-width: 640px) {
+        .mg-ad-root { padding: 12px; }
+        .mg-ad-stage { height: 270px; }
+        .mg-ad-falling-block { width: 92px; height: 46px; font-size: 20px; }
+        .mg-ad-choices { grid-template-columns: 1fr; }
+        .mg-ad-gates-row { grid-template-columns: 1fr; }
+        .mg-ad-poly-main { font-size: 24px; }
+        .mg-ad-orb { width: 52px; height: 52px; font-size: 18px; }
+      }
+    `;
+    document.head.appendChild(style);
+  }
+
+  function escapeHtml(str) {
+    return String(str == null ? "" : str)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+  }
+
+  function fallbackRenderMath(str) {
+    const raw = String(str == null ? "" : str);
+    return escapeHtml(raw)
+      .replace(/\$([^$]+)\$/g, (_, inner) => {
+        const html = inner
+          .replace(/\\frac\{([^}]+)\}\{([^}]+)\}/g, "<span style=\"display:inline-flex;flex-direction:column;align-items:center;vertical-align:middle;font-size:0.85em;line-height:1.1;margin:0 2px;\"><span style=\"border-bottom:1.5px solid currentColor;padding:0 3px;\">$1</span><span style=\"padding:0 3px;\">$2</span></span>")
+          .replace(/\\sqrt\{([^}]+)\}/g, "√($1)")
+          .replace(/\\times/g, "×")
+          .replace(/\\div/g, "÷")
+          .replace(/\\pm/g, "±")
+          .replace(/\\pi/g, "π")
+          .replace(/\^\\circ/g, "°")
+          .replace(/\^\{([^}]+)\}/g, "<sup>$1</sup>")
+          .replace(/\^(\d+)/g, "<sup>$1</sup>");
+        return "<span class=\"mg-math-inline\">" + html + "</span>";
+      });
+  }
+
+  const KNOWN_SFX = {
+    click: true, move: true, correct: true, wrong: true,
+    combo: true, fever: true, laser: true, hit: true,
+    gacha: true, rank_s: true, clear: true
+  };
+
+  function createSfxHelper(sfxObj) {
+    const sfx = sfxObj || (typeof window !== "undefined" ? window.ArcadeSFX : null);
+    return function play(names) {
+      if (!sfx) return;
+      const list = Array.isArray(names) ? names : [names];
+      if (typeof sfx.play === "function") {
+        for (let i = 0; i < list.length; i++) {
+          if (KNOWN_SFX[list[i]]) {
+            try { sfx.play(list[i]); return; } catch (_) {}
+          }
+        }
+      }
+      for (let i = 0; i < list.length; i++) {
+        const fn = sfx[list[i]];
+        if (typeof fn === "function") {
+          try { fn.call(sfx); return; } catch (_) {}
+        }
+      }
+      if (typeof sfx.play === "function") {
+        try { sfx.play(list[0]); } catch (_) {}
+      }
+    };
+  }
+
+  function formatSigned(n) {
+    return n >= 0 ? "+" + n : String(n);
+  }
+
+  function formatLaneSum(group, sum) {
+    if (sum === 0) return "0";
+    if (group === "const") return String(sum);
+    const label = group === "x2" ? "x²" : group;
+    if (sum === 1) return label;
+    if (sum === -1) return "-" + label;
+    return sum + label;
+  }
+
+  function formatFactorPair(p, q) {
+    const fmt = (v) => (v === 0 ? "x" : v > 0 ? `(x + ${v})` : `(x - ${Math.abs(v)})`);
+    if (p === q && p !== 0) {
+      return p > 0 ? `$(x + ${p})^2$` : `$(x - ${Math.abs(p)})^2$`;
+    }
+    return `$${fmt(p)}${fmt(q)}$`;
+  }
+
+  function buildLaneDefs(terms) {
+    const defaults = [
+      { group: "x", label: "x の仲間", icon: "🔵", theme: "blue", key: "1" },
+      { group: "y", label: "y の仲間", icon: "🟢", theme: "green", key: "2" },
+      { group: "const", label: "数字だけ", icon: "🟠", theme: "orange", key: "3" }
+    ];
+    if (!Array.isArray(terms) || terms.length === 0) return defaults;
+    const seen = [];
+    terms.forEach((t) => {
+      const g = (t && t.group) ? String(t.group) : "const";
+      if (!seen.includes(g)) seen.push(g);
+    });
+    const known = ["x", "y", "const"];
+    const extras = seen.filter((g) => !known.includes(g));
+    if (extras.length === 0) return defaults;
+    // Replace unused default lanes with extra groups (e.g. x2, a, b)
+    const lanes = defaults.map((d) => Object.assign({}, d));
+    const unusedIdx = [];
+    lanes.forEach((l, i) => {
+      if (!seen.includes(l.group)) unusedIdx.push(i);
+    });
+    extras.forEach((ex) => {
+      const targetIdx = unusedIdx.length > 0 ? unusedIdx.shift() : 1;
+      const niceLabel = ex === "x2" ? "x² の仲間" : ex + " の仲間";
+      lanes[targetIdx].group = ex;
+      lanes[targetIdx].label = niceLabel;
+    });
+    return lanes;
+  }
+
+  function mount(container, config, callbacks) {
+    injectStyles();
+
+    const cfg = config || {};
+    const cb = callbacks || {};
+    const gameId = cfg.gameId || "algebra_drop";
+    const level = Number(cfg.level != null ? cfg.level : 1);
+    const mode = cfg.mode === "endless" ? "endless" : "challenge";
+    const renderMath = typeof cfg.renderMath === "function" ? cfg.renderMath : fallbackRenderMath;
+    const playSfx = createSfxHelper(cfg.sfx);
+    const avatar = cfg.avatar || { id: "default", name: "ブロック博士", icon: "🦊", color: "#6366f1" };
+
+    const initialProblems = Array.isArray(cfg.problems) ? cfg.problems.slice() : [];
+    const queue = initialProblems.slice();
+
+    const state = {
+      destroyed: false,
+      index: 0,
+      score: 0,
+      combo: 0,
+      maxCombo: 0,
+      correctCount: 0,
+      totalCount: 0,
+      lives: 3,
+      mistakes: [],
+      fetchingMore: false,
+      phase: "playing", // "playing" | "confirm" | "feedback" | "ended"
+      currentProblem: null,
+      // Combine submode state
+      lanes: [],
+      terms: [],
+      termIndex: 0,
+      laneSums: {},
+      laneItems: {},
+      cleanSort: true,
+      falling: null, // { y, laneX, targetLaneIdx, fastDrop, speed, bouncingUntil }
+      rafId: null,
+      lastTs: 0,
+      // Factor submode state
+      orbs: [],
+      selectedOrbIndices: [],
+      factorTriesLeft: 3,
+      // Cleanup tracking
+      timeouts: new Set()
+    };
+
+    function addTimeout(fn, ms) {
+      const id = setTimeout(() => {
+        state.timeouts.delete(id);
+        if (!state.destroyed) fn();
+      }, ms);
+      state.timeouts.add(id);
+      return id;
+    }
+
+    function stopLoop() {
+      if (state.rafId != null) {
+        cancelAnimationFrame(state.rafId);
+        state.rafId = null;
+      }
+    }
+
+    function finishGame() {
+      if (state.phase === "ended" || state.destroyed) return;
+      state.phase = "ended";
+      stopLoop();
+      playSfx(["win", "clear", "fanfare", "playClear", "correct"]);
+      const summary = {
+        game_id: gameId,
+        level,
+        mode,
+        score: Math.round(state.score),
+        max_combo: state.maxCombo,
+        correct_count: state.correctCount,
+        total_count: state.totalCount,
+        mistakes: state.mistakes.slice()
+      };
+      if (typeof cb.onFinish === "function") {
+        cb.onFinish(summary);
+      }
+    }
+
+    function maybeFetchMore() {
+      if (mode !== "endless" || state.fetchingMore || state.destroyed) return;
+      if (queue.length - state.index > 3) return;
+      if (typeof cfg.fetchMoreProblems === "function") {
+        state.fetchingMore = true;
+        Promise.resolve(cfg.fetchMoreProblems())
+          .then((more) => {
+            if (state.destroyed) return;
+            const list = Array.isArray(more) ? more : (more && Array.isArray(more.problems) ? more.problems : []);
+            if (list.length > 0) {
+              list.forEach((p) => queue.push(p));
+            } else if (initialProblems.length > 0) {
+              initialProblems.forEach((p, idx) => {
+                queue.push(Object.assign({}, p, { id: (p.id || "ad") + "_r" + Date.now() + "_" + idx }));
+              });
+            }
+          })
+          .catch(() => {
+            if (state.destroyed) return;
+            initialProblems.forEach((p, idx) => {
+              queue.push(Object.assign({}, p, { id: (p.id || "ad") + "_fb" + Date.now() + "_" + idx }));
+            });
+          })
+          .finally(() => {
+            state.fetchingMore = false;
+          });
+      } else if (initialProblems.length > 0) {
+        initialProblems.forEach((p, idx) => {
+          queue.push(Object.assign({}, p, { id: (p.id || "ad") + "_lp" + Date.now() + "_" + idx }));
+        });
+      }
+    }
+
+    // Build Root Skeleton
+    container.innerHTML = "";
+    const root = document.createElement("div");
+    root.className = "mg-ad-root";
+    root.innerHTML = `
+      <div class="mg-ad-hud">
+        <div class="mg-ad-hud-left">
+          <div class="mg-ad-pill" data-el="progress"></div>
+          <div class="mg-ad-prog-wrap" data-el="progWrap"><div class="mg-ad-prog-fill" data-el="progFill"></div></div>
+        </div>
+        <div class="mg-ad-hud-center">
+          <div class="mg-ad-pill mg-ad-pill-score">⭐ <span data-el="score">0</span></div>
+          <div class="mg-ad-pill mg-ad-pill-combo" data-el="comboPill" style="display:none;">⚡ <span data-el="combo">0</span> COMBO</div>
+          <div class="mg-ad-fever-badge">🔥 FEVER ×1.5</div>
+        </div>
+        <div class="mg-ad-hud-right">
+          <button type="button" class="mg-ad-btn mg-ad-btn-hint" data-action="hint">💡 ヒント</button>
+          <button type="button" class="mg-ad-btn mg-ad-btn-finish" data-action="finishEndless" style="display:none;">🏁 結果を見る</button>
+          <button type="button" class="mg-ad-btn mg-ad-btn-exit" data-action="exit">🚪 終了</button>
+        </div>
+      </div>
+
+      <div class="mg-ad-partner">
+        <div class="mg-ad-avatar" data-el="avatar" style="background:${escapeHtml(avatar.color || "#6366f1")}">${escapeHtml(avatar.icon || "🦊")}</div>
+        <div class="mg-ad-bubble">
+          <div class="mg-ad-bubble-name">
+            <span>${escapeHtml(avatar.name || "ブロック博士")}</span>
+            <span class="mg-ad-topic-tag" data-el="topic">文字式パズル</span>
+          </div>
+          <div data-el="speech">同じ文字の仲間をレーンに入れて合体させよう！焦らずゆっくりでOKだよ！</div>
+        </div>
+      </div>
+
+      <div class="mg-ad-hint-box" data-el="hintBox"></div>
+
+      <div class="mg-ad-prompt-card">
+        <div class="mg-ad-prompt-text" data-el="prompt"></div>
+        <div class="mg-ad-sub-guide" data-el="subGuide"></div>
+      </div>
+
+      <div data-el="playfield"></div>
+      <div class="mg-ad-feedback" data-el="feedback"></div>
+    `;
+    container.appendChild(root);
+
+    const els = {
+      progress: root.querySelector('[data-el="progress"]'),
+      progWrap: root.querySelector('[data-el="progWrap"]'),
+      progFill: root.querySelector('[data-el="progFill"]'),
+      score: root.querySelector('[data-el="score"]'),
+      comboPill: root.querySelector('[data-el="comboPill"]'),
+      combo: root.querySelector('[data-el="combo"]'),
+      avatar: root.querySelector('[data-el="avatar"]'),
+      topic: root.querySelector('[data-el="topic"]'),
+      speech: root.querySelector('[data-el="speech"]'),
+      hintBox: root.querySelector('[data-el="hintBox"]'),
+      prompt: root.querySelector('[data-el="prompt"]'),
+      subGuide: root.querySelector('[data-el="subGuide"]'),
+      playfield: root.querySelector('[data-el="playfield"]'),
+      feedback: root.querySelector('[data-el="feedback"]'),
+      btnHint: root.querySelector('[data-action="hint"]'),
+      btnFinish: root.querySelector('[data-action="finishEndless"]'),
+      btnExit: root.querySelector('[data-action="exit"]')
+    };
+
+    function say(text, cheer) {
+      els.speech.innerHTML = text;
+      if (cheer) {
+        els.avatar.classList.remove("cheer");
+        void els.avatar.offsetWidth;
+        els.avatar.classList.add("cheer");
+      }
+    }
+
+    function updateHud() {
+      const isFever = state.combo >= 3;
+      root.classList.toggle("is-fever", isFever);
+      els.score.textContent = String(Math.round(state.score));
+
+      if (state.combo >= 2) {
+        els.comboPill.style.display = "inline-flex";
+        els.combo.textContent = String(state.combo);
+        els.comboPill.classList.remove("bump");
+        void els.comboPill.offsetWidth;
+        els.comboPill.classList.add("bump");
+      } else {
+        els.comboPill.style.display = "none";
+      }
+
+      if (mode === "challenge") {
+        const total = Math.max(1, initialProblems.length);
+        const cur = Math.min(state.index + 1, total);
+        els.progress.innerHTML = `🧱 第 <strong>${cur}</strong> / ${total} 問`;
+        els.progWrap.style.display = "block";
+        els.progFill.style.width = `${Math.round((state.totalCount / total) * 100)}%`;
+        els.btnFinish.style.display = "none";
+      } else {
+        let heartsHtml = '<span class="mg-ad-hearts">';
+        for (let i = 0; i < 3; i++) {
+          heartsHtml += `<span class="${i < state.lives ? "" : "mg-ad-heart-lost"}">❤️</span>`;
+        }
+        heartsHtml += `</span> <span style="margin-left:4px;">クリア ${state.correctCount}</span>`;
+        els.progress.innerHTML = heartsHtml;
+        els.progWrap.style.display = "none";
+        els.btnFinish.style.display = state.totalCount > 0 ? "inline-flex" : "none";
+      }
+    }
+
+    function spawnFloatFx(stageEl, xPct, yPx, text, color) {
+      if (!stageEl) return;
+      const fx = document.createElement("div");
+      fx.className = "mg-ad-float-fx";
+      fx.style.left = xPct + "%";
+      fx.style.top = yPx + "px";
+      if (color) fx.style.color = color;
+      fx.textContent = text;
+      stageEl.appendChild(fx);
+      addTimeout(() => { if (fx.parentNode) fx.parentNode.removeChild(fx); }, 900);
+    }
+
+    function recordSuccess(bonusPoints, customTitle) {
+      state.combo += 1;
+      if (state.combo > state.maxCombo) state.maxCombo = state.combo;
+      state.correctCount += 1;
+      state.totalCount += 1;
+      const feverMult = state.combo >= 3 ? 1.5 : 1;
+      const gained = Math.round((100 + (state.combo - 1) * 20 + (bonusPoints || 0)) * feverMult);
+      state.score += gained;
+      updateHud();
+
+      if (state.combo === 3) {
+        playSfx(["fever", "playFever", "combo", "correct"]);
+        say("🔥 <strong>FEVER 突入!!</strong> スコア1.5倍！その調子でどんどん合体させよう！", true);
+      } else {
+        playSfx(["correct", "playCorrect", "success", "good"]);
+        const cheers = [
+          `バッチリ！ +${gained}点！仲間分けがすごく上手だね！`,
+          `お見事！ +${gained}点！スッキリ合体できたね！`,
+          `ナイス計算！ +${gained}点！この調子でいこう！`
+        ];
+        say(cheers[state.correctCount % cheers.length], true);
+      }
+
+      const p = state.currentProblem;
+      showFeedback(true, `${customTitle || "✨ ピタッと正解！"}（+${gained}点）`, p.explanation || `正解は ${p.expected} だよ！`);
+    }
+
+    function recordMistake(userAnswer, customMsg) {
+      state.combo = 0;
+      state.totalCount += 1;
+      if (mode === "endless") {
+        state.lives = Math.max(0, state.lives - 1);
+      }
+      const p = state.currentProblem;
+      state.mistakes.push({
+        id: p.id || `ad_${state.index}`,
+        prompt: p.prompt || p.poly_display || "",
+        expected: String(p.expected != null ? p.expected : ""),
+        user_answer: String(userAnswer != null ? userAnswer : "未回答"),
+        hint: p.hint || "",
+        explanation: p.explanation || "",
+        topic: p.topic || "文字式・因数分解"
+      });
+      updateHud();
+      playSfx(["wrong", "playWrong", "miss", "error"]);
+      say(customMsg || "おしい！だいじょうぶ、下の「なるほど解説」を見るとスッキリわかるよ！", false);
+
+      const expHtml = `
+        <div style="margin-bottom:4px;"><strong>正解：</strong> ${renderMath(p.expected || "")}</div>
+        <div>${renderMath(p.explanation || "同じ文字の仲間どうし・和と積のペアをゆっくり確認しよう！")}</div>
+      `;
+      showFeedback(false, "💡 おしい！ここでポイントを確認しよう", expHtml);
+    }
+
+    function showFeedback(isOk, title, bodyHtml) {
+      state.phase = "feedback";
+      stopLoop();
+      const willEnd = (mode === "endless" && state.lives <= 0) ||
+        (mode === "challenge" && state.index + 1 >= initialProblems.length);
+      const btnLabel = willEnd ? "🏆 結果を見る！" : "つぎの問題へ ➔";
+      els.feedback.className = "mg-ad-feedback show " + (isOk ? "ok" : "ng");
+      els.feedback.innerHTML = `
+        <div class="mg-ad-fb-title">${title}</div>
+        <div class="mg-ad-fb-body">${bodyHtml}</div>
+        <button type="button" class="mg-ad-next-btn" data-action="next">${btnLabel}</button>
+      `;
+      const nextBtn = els.feedback.querySelector('[data-action="next"]');
+      if (nextBtn) {
+        nextBtn.addEventListener("click", advanceNext);
+      }
+    }
+
+    function advanceNext() {
+      if (state.phase !== "feedback" || state.destroyed) return;
+      playSfx(["click", "playClick", "tap"]);
+      if (mode === "endless" && state.lives <= 0) {
+        finishGame();
+        return;
+      }
+      if (mode === "challenge" && state.index + 1 >= initialProblems.length) {
+        finishGame();
+        return;
+      }
+      state.index += 1;
+      maybeFetchMore();
+      loadProblem();
+    }
+
+    /* ========================================================================
+     * MODE A: COMBINE (同類項ブロック仕分け＆合体パズル)
+     * ====================================================================== */
+    function renderCombineMode(p) {
+      const terms = Array.isArray(p.terms) && p.terms.length > 0
+        ? p.terms
+        : [{ text: "2x", group: "x", coef: 2 }, { text: "+3x", group: "x", coef: 3 }];
+      state.terms = terms;
+      state.termIndex = 0;
+      state.cleanSort = true;
+      state.lanes = buildLaneDefs(terms);
+      state.laneSums = {};
+      state.laneItems = {};
+      state.lanes.forEach((l) => {
+        state.laneSums[l.group] = 0;
+        state.laneItems[l.group] = [];
+      });
+
+      els.subGuide.textContent = "クリック または キー [1][2][3] で、ブロックを同じ仲間のレーンに入れよう！";
+
+      els.playfield.innerHTML = `
+        <div class="mg-ad-queue-strip" data-el="queueStrip"></div>
+        <div class="mg-ad-stage" data-el="stage">
+          <div class="mg-ad-lanes" data-el="lanes">
+            ${state.lanes.map((lane, idx) => `
+              <div class="mg-ad-lane" data-lane-idx="${idx}" data-theme="${lane.theme}">
+                <div class="mg-ad-lane-head">
+                  <span class="mg-ad-lane-title">${lane.icon} ${escapeHtml(lane.label)} <span class="mg-ad-lane-key">${lane.key}</span></span>
+                </div>
+                <div class="mg-ad-lane-footer">
+                  <div class="mg-ad-merged-history" data-lane-hist="${idx}"></div>
+                  <div class="mg-ad-sum-box" data-lane-sum="${idx}">
+                    <span class="mg-ad-sum-label">合体ごうけい</span>
+                    <span data-lane-val="${idx}">0</span>
+                  </div>
+                </div>
+              </div>
+            `).join("")}
+          </div>
+          <div class="mg-ad-falling-block" data-el="fallingBlock" style="display:none;"></div>
+        </div>
+        <div data-el="confirmSlot"></div>
+      `;
+
+      const laneEls = els.playfield.querySelectorAll(".mg-ad-lane");
+      laneEls.forEach((laneEl) => {
+        laneEl.addEventListener("click", () => {
+          const idx = Number(laneEl.getAttribute("data-lane-idx"));
+          dropIntoLane(idx);
+        });
+      });
+
+      renderQueueStrip();
+      spawnNextBlock();
+      startDropLoop();
+    }
+
+    function renderQueueStrip() {
+      const strip = els.playfield.querySelector('[data-el="queueStrip"]');
+      if (!strip) return;
+      strip.innerHTML = state.terms.map((t, i) => {
+        const cls = i < state.termIndex ? "done" : i === state.termIndex ? "active" : "";
+        return `<span class="mg-ad-queue-chip ${cls}">${escapeHtml(t.text)}</span>`;
+      }).join("");
+    }
+
+    function spawnNextBlock() {
+      const blockEl = els.playfield.querySelector('[data-el="fallingBlock"]');
+      if (!blockEl) return;
+
+      if (state.termIndex >= state.terms.length) {
+        blockEl.style.display = "none";
+        state.falling = null;
+        stopLoop();
+        openCombineConfirm();
+        return;
+      }
+
+      const term = state.terms[state.termIndex];
+      state.falling = {
+        term,
+        y: 12,
+        laneIdx: 1, // start visually in center lane
+        fastDrop: false,
+        speed: 24, // gentle 24 px/sec so beginners never feel stressed!
+        bouncingUntil: 0
+      };
+      blockEl.textContent = term.text;
+      blockEl.classList.remove("bouncing");
+      blockEl.style.display = "flex";
+      blockEl.style.left = "50%";
+      blockEl.style.top = "12px";
+      renderQueueStrip();
+      highlightTargetLane(1);
+    }
+
+    function highlightTargetLane(laneIdx) {
+      const laneEls = els.playfield.querySelectorAll(".mg-ad-lane");
+      laneEls.forEach((el, idx) => {
+        el.classList.toggle("targeted", idx === laneIdx);
+      });
+    }
+
+    function dropIntoLane(laneIdx) {
+      if (state.phase !== "playing" || !state.falling) return;
+      if (laneIdx < 0 || laneIdx >= state.lanes.length) return;
+      state.falling.laneIdx = laneIdx;
+      state.falling.fastDrop = true;
+      highlightTargetLane(laneIdx);
+      const blockEl = els.playfield.querySelector('[data-el="fallingBlock"]');
+      if (blockEl) {
+        blockEl.style.left = ((laneIdx + 0.5) * (100 / 3)) + "%";
+      }
+      playSfx(["tap", "click", "playClick", "drop"]);
+    }
+
+    function moveFallingLane(delta) {
+      if (state.phase !== "playing" || !state.falling || state.falling.fastDrop) return;
+      const next = Math.max(0, Math.min(state.lanes.length - 1, state.falling.laneIdx + delta));
+      state.falling.laneIdx = next;
+      highlightTargetLane(next);
+      const blockEl = els.playfield.querySelector('[data-el="fallingBlock"]');
+      if (blockEl) {
+        blockEl.style.left = ((next + 0.5) * (100 / 3)) + "%";
+      }
+    }
+
+    function handleBlockLanded() {
+      const f = state.falling;
+      if (!f) return;
+      const chosenLane = state.lanes[f.laneIdx];
+      const term = f.term;
+      const expectedGroup = term.group || "const";
+      const stageEl = els.playfield.querySelector('[data-el="stage"]');
+      const laneEl = els.playfield.querySelector(`.mg-ad-lane[data-lane-idx="${f.laneIdx}"]`);
+      const xPct = (f.laneIdx + 0.5) * (100 / 3);
+
+      if (chosenLane && chosenLane.group === expectedGroup) {
+        // Merge success!
+        const coef = Number(term.coef != null ? term.coef : 0);
+        state.laneSums[expectedGroup] = (state.laneSums[expectedGroup] || 0) + coef;
+        state.laneItems[expectedGroup].push(term.text);
+
+        playSfx(["pop", "merge", "correct", "playClick"]);
+        if (laneEl) {
+          laneEl.classList.remove("flash-ok");
+          void laneEl.offsetWidth;
+          laneEl.classList.add("flash-ok");
+        }
+        const sumBox = els.playfield.querySelector(`[data-lane-sum="${f.laneIdx}"]`);
+        const sumVal = els.playfield.querySelector(`[data-lane-val="${f.laneIdx}"]`);
+        const histEl = els.playfield.querySelector(`[data-lane-hist="${f.laneIdx}"]`);
+        if (sumVal) sumVal.textContent = formatLaneSum(expectedGroup, state.laneSums[expectedGroup]);
+        if (sumBox) {
+          sumBox.classList.remove("pop");
+          void sumBox.offsetWidth;
+          sumBox.classList.add("pop");
+        }
+        if (histEl) {
+          histEl.innerHTML = state.laneItems[expectedGroup]
+            .map((tx) => `<span class="mg-ad-mini-block">${escapeHtml(tx)}</span>`).join("");
+        }
+
+        const totalStr = formatLaneSum(expectedGroup, state.laneSums[expectedGroup]);
+        spawnFloatFx(stageEl, xPct, 170, `ピタッ！ → ${totalStr}`, "#4ade80");
+        say(`ナイス合体！「${escapeHtml(term.text)}」が仲間と合体して <strong>${escapeHtml(totalStr)}</strong> になったよ！`, true);
+
+        state.termIndex += 1;
+        state.falling = null;
+        addTimeout(() => {
+          if (state.phase === "playing") spawnNextBlock();
+        }, 210);
+      } else {
+        // Gentle bounce back!
+        state.cleanSort = false;
+        playSfx(["wrong", "buzz", "playWrong"]);
+        if (laneEl) {
+          laneEl.classList.remove("flash-bad");
+          void laneEl.offsetWidth;
+          laneEl.classList.add("flash-bad");
+        }
+        const blockEl = els.playfield.querySelector('[data-el="fallingBlock"]');
+        if (blockEl) blockEl.classList.add("bouncing");
+        spawnFloatFx(stageEl, xPct, 165, "あれっ？ちがう仲間！", "#fca5a5");
+
+        const targetLane = state.lanes.find((l) => l.group === expectedGroup);
+        const hintName = targetLane ? `${targetLane.icon} ${targetLane.label}` : "同じ文字のレーン";
+        say(`おっと！「<strong>${escapeHtml(term.text)}</strong>」は仲間の文字をよく見よう！ヒント：${hintName} だよ！`, false);
+
+        // Bounce gently upward so player can pick the right lane
+        f.fastDrop = false;
+        f.y = 42;
+        f.bouncingUntil = performance.now() + 420;
+      }
+    }
+
+    function startDropLoop() {
+      stopLoop();
+      state.lastTs = performance.now();
+      function tick(now) {
+        if (state.destroyed || state.phase !== "playing") return;
+        const dt = Math.min(0.05, Math.max(0, (now - state.lastTs) / 1000));
+        state.lastTs = now;
+
+        const f = state.falling;
+        const blockEl = els.playfield.querySelector('[data-el="fallingBlock"]');
+        const stageEl = els.playfield.querySelector('[data-el="stage"]');
+
+        if (f && blockEl && stageEl) {
+          if (f.bouncingUntil && now > f.bouncingUntil) {
+            f.bouncingUntil = 0;
+            blockEl.classList.remove("bouncing");
+          }
+          const landY = Math.max(150, stageEl.clientHeight - 122);
+          const v = f.fastDrop ? 620 : f.speed;
+          f.y += v * dt;
+
+          if (f.y >= landY) {
+            if (f.fastDrop) {
+              f.y = landY;
+              blockEl.style.top = f.y + "px";
+              handleBlockLanded();
+            } else {
+              // Gentle hover bounce if student takes their time
+              f.y = 32;
+              say(`「<strong>${escapeHtml(f.term.text)}</strong>」を下のレーンをクリック（またはキー 1・2・3）で入れよう！`, false);
+            }
+          }
+          if (state.falling) {
+            blockEl.style.top = state.falling.y + "px";
+          }
+        }
+        state.rafId = requestAnimationFrame(tick);
+      }
+      state.rafId = requestAnimationFrame(tick);
+    }
+
+    function openCombineConfirm() {
+      const p = state.currentProblem;
+      const choices = Array.isArray(p.choices) ? p.choices : [];
+      if (choices.length === 0) {
+        recordSuccess(state.cleanSort ? 25 : 0, "🧱 全ブロック合体クリア！");
+        return;
+      }
+
+      state.phase = "confirm";
+      say("全ブロック仕分け完了！下のレーンの合計を並べて、正しい答えを選ぼう！", true);
+      els.subGuide.textContent = "合体した3つのレーンの合計を見て、正しい式を選ぼう（キー 1〜4 でもOK）！";
+
+      const slot = els.playfield.querySelector('[data-el="confirmSlot"]');
+      if (!slot) return;
+      slot.innerHTML = `
+        <div class="mg-ad-confirm-panel">
+          <div class="mg-ad-confirm-title">✨ 合体完了！まとめた式はどれかな？</div>
+          <div class="mg-ad-choices">
+            ${choices.map((ch, i) => `
+              <button type="button" class="mg-ad-choice-btn" data-choice-idx="${i}">
+                <span class="mg-ad-keycap">${i + 1}</span>
+                <span>${renderMath(ch)}</span>
+              </button>
+            `).join("")}
+          </div>
+        </div>
+      `;
+
+      slot.querySelectorAll(".mg-ad-choice-btn").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          submitCombineChoice(Number(btn.getAttribute("data-choice-idx")));
+        });
+      });
+    }
+
+    function normalizeExpr(s) {
+      return String(s == null ? "" : s).replace(/\$/g, "").replace(/\s+/g, "").trim();
+    }
+
+    function submitCombineChoice(idx) {
+      if (state.phase !== "confirm") return;
+      const p = state.currentProblem;
+      const choices = Array.isArray(p.choices) ? p.choices : [];
+      if (idx < 0 || idx >= choices.length) return;
+
+      const picked = choices[idx];
+      const expectedNorm = normalizeExpr(p.expected);
+      let correctIdx = choices.findIndex((c) => normalizeExpr(c) === expectedNorm);
+      if (correctIdx < 0 && typeof p.answer_index === "number") correctIdx = p.answer_index;
+      const isCorrect = idx === correctIdx || normalizeExpr(picked) === expectedNorm;
+
+      const btns = els.playfield.querySelectorAll(".mg-ad-choice-btn");
+      btns.forEach((b, i) => {
+        b.disabled = true;
+        if (i === correctIdx) b.classList.add("is-correct");
+        else if (i === idx && !isCorrect) b.classList.add("is-wrong");
+      });
+
+      if (isCorrect) {
+        const bonus = state.cleanSort ? 25 : 0;
+        recordSuccess(bonus, state.cleanSort ? "🌟 ノーミス合体＆正解！" : "✨ 合体クリア！");
+      } else {
+        recordMistake(picked, "おしい！レーンごとの合計の符号（＋と−）をもう一回見比べてみよう！");
+      }
+    }
+
+    /* ========================================================================
+     * MODE B: FACTOR (因数分解ペアマッチ・ゲートパズル)
+     * ====================================================================== */
+    function renderFactorMode(p) {
+      const sumB = Number(p.sum_b != null ? p.sum_b : 0);
+      const prodC = Number(p.prod_c != null ? p.prod_c : 0);
+      const rootP = Number(p.root_p != null ? p.root_p : 0);
+      const rootQ = Number(p.root_q != null ? p.root_q : 0);
+
+      let pool = Array.isArray(p.number_pool) ? p.number_pool.map(Number) : [rootP, rootQ, -rootP, -rootQ, 1, -1];
+      // Ensure both roots exist (including duplicate root case p === q!)
+      if (rootP === rootQ) {
+        const cnt = pool.filter((v) => v === rootP).length;
+        if (cnt < 2) {
+          for (let k = cnt; k < 2; k++) pool.push(rootP);
+        }
+      } else {
+        if (!pool.includes(rootP)) pool.push(rootP);
+        if (!pool.includes(rootQ)) pool.push(rootQ);
+      }
+
+      state.orbs = pool;
+      state.selectedOrbIndices = [];
+      state.factorTriesLeft = 3;
+
+      els.subGuide.textContent = "下の数字オーブから2つをタップして「たして b」「かけて c」の魔法ゲートを開こう！";
+
+      const polyHtml = renderMath(p.poly_display || p.prompt || "");
+      els.playfield.innerHTML = `
+        <div class="mg-ad-factor-stage" data-el="factorStage">
+          <div class="mg-ad-poly-crystal" data-el="polyCrystal">
+            <div class="mg-ad-poly-main">${polyHtml}</div>
+            <div class="mg-ad-poly-result" data-el="polyResult" style="display:none;"></div>
+          </div>
+
+          <div class="mg-ad-gates-row">
+            <div class="mg-ad-gate" data-el="sumGate">
+              <div class="mg-ad-gate-title">➕ たして（和）</div>
+              <div class="mg-ad-gate-target">${formatSigned(sumB)}</div>
+              <div class="mg-ad-gate-calc" data-el="sumCalc">オーブを2つえらぼう</div>
+            </div>
+
+            <div class="mg-ad-slots-box">
+              <div class="mg-ad-slots-formula">
+                <span>(x</span>
+                <button type="button" class="mg-ad-slot" data-slot="0" title="クリックで外す">?</button>
+                <span>)(x</span>
+                <button type="button" class="mg-ad-slot" data-slot="1" title="クリックで外す">?</button>
+                <span>)</span>
+              </div>
+              <div class="mg-ad-tries" data-el="triesLabel">チャンス：●●●</div>
+            </div>
+
+            <div class="mg-ad-gate" data-el="prodGate">
+              <div class="mg-ad-gate-title">✖️ かけて（積）</div>
+              <div class="mg-ad-gate-target">${formatSigned(prodC)}</div>
+              <div class="mg-ad-gate-calc" data-el="prodCalc">オーブを2つえらぼう</div>
+            </div>
+          </div>
+
+          <div class="mg-ad-orbs-wrap" data-el="orbsWrap">
+            ${pool.map((val, idx) => {
+              const cls = val > 0 ? "pos" : val < 0 ? "neg" : "zero";
+              return `<button type="button" class="mg-ad-orb ${cls}" data-orb-idx="${idx}">${formatSigned(val)}</button>`;
+            }).join("")}
+          </div>
+
+          <div class="mg-ad-factor-actions">
+            <button type="button" class="mg-ad-btn mg-ad-btn-exit" data-action="clearOrbs">🔄 えらびなおす</button>
+          </div>
+        </div>
+      `;
+
+      els.playfield.querySelectorAll(".mg-ad-orb").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          selectFactorOrb(Number(btn.getAttribute("data-orb-idx")));
+        });
+      });
+      els.playfield.querySelectorAll(".mg-ad-slot").forEach((slotBtn) => {
+        slotBtn.addEventListener("click", () => {
+          const sIdx = Number(slotBtn.getAttribute("data-slot"));
+          if (state.phase !== "playing") return;
+          if (state.selectedOrbIndices.length > sIdx) {
+            state.selectedOrbIndices.splice(sIdx, 1);
+            playSfx(["click", "tap"]);
+            refreshFactorUI();
+          }
+        });
+      });
+      const clearBtn = els.playfield.querySelector('[data-action="clearOrbs"]');
+      if (clearBtn) {
+        clearBtn.addEventListener("click", () => {
+          if (state.phase !== "playing") return;
+          state.selectedOrbIndices = [];
+          playSfx(["click", "tap"]);
+          refreshFactorUI();
+        });
+      }
+
+      refreshFactorUI();
+    }
+
+    function selectFactorOrb(orbIdx) {
+      if (state.phase !== "playing") return;
+      const existingPos = state.selectedOrbIndices.indexOf(orbIdx);
+      if (existingPos >= 0) {
+        state.selectedOrbIndices.splice(existingPos, 1);
+        playSfx(["click", "tap"]);
+        refreshFactorUI();
+        return;
+      }
+      if (state.selectedOrbIndices.length >= 2) {
+        state.selectedOrbIndices = [orbIdx];
+      } else {
+        state.selectedOrbIndices.push(orbIdx);
+      }
+      playSfx(["pop", "click", "tap"]);
+      refreshFactorUI();
+
+      if (state.selectedOrbIndices.length === 2) {
+        evaluateFactorPair();
+      }
+    }
+
+    function refreshFactorUI() {
+      const p = state.currentProblem;
+      const sumB = Number(p.sum_b != null ? p.sum_b : 0);
+      const prodC = Number(p.prod_c != null ? p.prod_c : 0);
+
+      const orbs = els.playfield.querySelectorAll(".mg-ad-orb");
+      orbs.forEach((btn, idx) => {
+        btn.classList.toggle("selected", state.selectedOrbIndices.includes(idx));
+      });
+
+      const slot0 = els.playfield.querySelector('[data-slot="0"]');
+      const slot1 = els.playfield.querySelector('[data-slot="1"]');
+      const v0 = state.selectedOrbIndices.length >= 1 ? state.orbs[state.selectedOrbIndices[0]] : null;
+      const v1 = state.selectedOrbIndices.length >= 2 ? state.orbs[state.selectedOrbIndices[1]] : null;
+
+      if (slot0) {
+        slot0.textContent = v0 != null ? formatSigned(v0) : "?";
+        slot0.classList.toggle("filled", v0 != null);
+      }
+      if (slot1) {
+        slot1.textContent = v1 != null ? formatSigned(v1) : "?";
+        slot1.classList.toggle("filled", v1 != null);
+      }
+
+      const sumGate = els.playfield.querySelector('[data-el="sumGate"]');
+      const prodGate = els.playfield.querySelector('[data-el="prodGate"]');
+      const sumCalc = els.playfield.querySelector('[data-el="sumCalc"]');
+      const prodCalc = els.playfield.querySelector('[data-el="prodCalc"]');
+      const triesLabel = els.playfield.querySelector('[data-el="triesLabel"]');
+
+      if (triesLabel) {
+        const filled = "●".repeat(state.factorTriesLeft);
+        const empty = "○".repeat(Math.max(0, 3 - state.factorTriesLeft));
+        triesLabel.textContent = `チャンス：${filled}${empty}`;
+      }
+
+      if (v0 != null && v1 != null) {
+        const s = v0 + v1;
+        const pr = v0 * v1;
+        const sOk = s === sumB;
+        const pOk = pr === prodC;
+        if (sumGate) {
+          sumGate.classList.toggle("match", sOk);
+          sumGate.classList.toggle("mismatch", !sOk);
+        }
+        if (prodGate) {
+          prodGate.classList.toggle("match", pOk);
+          prodGate.classList.toggle("mismatch", !pOk);
+        }
+        if (sumCalc) sumCalc.textContent = `(${formatSigned(v0)}) + (${formatSigned(v1)}) = ${formatSigned(s)} ${sOk ? "✓ ピッタリ！" : ""}`;
+        if (prodCalc) prodCalc.textContent = `(${formatSigned(v0)}) × (${formatSigned(v1)}) = ${formatSigned(pr)} ${pOk ? "✓ ピッタリ！" : ""}`;
+      } else {
+        if (sumGate) sumGate.classList.remove("match", "mismatch");
+        if (prodGate) prodGate.classList.remove("match", "mismatch");
+        if (sumCalc) sumCalc.textContent = v0 != null ? `(${formatSigned(v0)}) + [ ? ]` : "オーブを2つえらぼう";
+        if (prodCalc) prodCalc.textContent = v0 != null ? `(${formatSigned(v0)}) × [ ? ]` : "オーブを2つえらぼう";
+      }
+    }
+
+    function evaluateFactorPair() {
+      const p = state.currentProblem;
+      const sumB = Number(p.sum_b != null ? p.sum_b : 0);
+      const prodC = Number(p.prod_c != null ? p.prod_c : 0);
+      const v0 = state.orbs[state.selectedOrbIndices[0]];
+      const v1 = state.orbs[state.selectedOrbIndices[1]];
+      const s = v0 + v1;
+      const pr = v0 * v1;
+
+      if (s === sumB && pr === prodC) {
+        // BOOM! Factor success!
+        const crystal = els.playfield.querySelector('[data-el="polyCrystal"]');
+        const resEl = els.playfield.querySelector('[data-el="polyResult"]');
+        const stageEl = els.playfield.querySelector('[data-el="factorStage"]');
+        if (crystal) crystal.classList.add("cracked");
+        if (resEl) {
+          resEl.style.display = "block";
+          resEl.innerHTML = `💥 パッカーン！ ${renderMath(p.expected || formatFactorPair(v0, v1))}`;
+        }
+        els.playfield.querySelectorAll(".mg-ad-orb").forEach((b) => { b.disabled = true; });
+        spawnFloatFx(stageEl, 50, 40, "💥 因数分解クリア!!", "#fde047");
+        const bonus = state.factorTriesLeft === 3 ? 30 : 0;
+        recordSuccess(bonus, bonus > 0 ? "💥 一発パッカーン！因数分解成功！" : "💥 パッカーン！因数分解成功！");
+      } else {
+        state.factorTriesLeft -= 1;
+        refreshFactorUI();
+        if (state.factorTriesLeft > 0) {
+          playSfx(["wrong", "buzz", "playWrong"]);
+          const diffHint = pr === prodC
+            ? `積はピッタリ！あと少し、符号を変えると和が ${formatSigned(sumB)} になるかも？`
+            : `和は ${formatSigned(s)}、積は ${formatSigned(pr)} になったよ！まず「かけて ${formatSigned(prodC)}」になるペアを探してみよう！`;
+          say(diffHint, false);
+          addTimeout(() => {
+            if (state.phase === "playing") {
+              state.selectedOrbIndices = [];
+              refreshFactorUI();
+            }
+          }, 950);
+        } else {
+          els.playfield.querySelectorAll(".mg-ad-orb").forEach((b) => { b.disabled = true; });
+          recordMistake(`(${formatSigned(v0)}, ${formatSigned(v1)})`, "惜しかったね！まずは「かけて c」になる組み合わせを書き出すとすぐ見つかるよ！");
+        }
+      }
+    }
+
+    /* ========================================================================
+     * Problem Loader
+     * ====================================================================== */
+    function loadProblem() {
+      stopLoop();
+      if (state.destroyed) return;
+      if (state.index >= queue.length) {
+        if (mode === "endless" && initialProblems.length > 0) {
+          initialProblems.forEach((p, idx) => {
+            queue.push(Object.assign({}, p, { id: (p.id || "ad") + "_wrap" + Date.now() + "_" + idx }));
+          });
+        } else {
+          finishGame();
+          return;
+        }
+      }
+
+      const p = queue[state.index];
+      state.currentProblem = p;
+      state.phase = "playing";
+      els.feedback.className = "mg-ad-feedback";
+      els.feedback.innerHTML = "";
+      els.hintBox.classList.remove("open");
+      els.hintBox.innerHTML = `<strong>💡 ヒント：</strong> ${renderMath(p.hint || "同じ文字がついた項どうし、または和と積の関係をよく見よう！")}`;
+
+      els.topic.textContent = p.topic || (p.submode === "factor" ? "因数分解" : "同類項の合体");
+      els.prompt.innerHTML = renderMath(p.prompt || p.poly_display || "計算しよう！");
+      updateHud();
+
+      if (p.submode === "factor") {
+        say("「たして b」「かけて c」になる2つの数字オーブを見つけてゲートを開こう！", false);
+        renderFactorMode(p);
+      } else {
+        say("落ちてくるブロックを同じ仲間のレーンへ！クリックやキー [1][2][3] でポンッと入るよ！", false);
+        renderCombineMode(p);
+      }
+    }
+
+    // Event Listeners
+    els.btnHint.addEventListener("click", () => {
+      playSfx(["click", "tap", "playClick"]);
+      els.hintBox.classList.toggle("open");
+      if (els.hintBox.classList.contains("open")) {
+        say("ヒントを開いたよ！あわてずじっくり考えてみてね！", false);
+      }
+    });
+
+    els.btnFinish.addEventListener("click", () => {
+      finishGame();
+    });
+
+    els.btnExit.addEventListener("click", () => {
+      playSfx(["click", "tap"]);
+      destroy();
+      if (typeof cb.onExit === "function") cb.onExit();
+    });
+
+    function onKeyDown(e) {
+      if (state.destroyed) return;
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      const tag = e.target && e.target.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+
+      if (state.phase === "feedback") {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          advanceNext();
+        }
+        return;
+      }
+
+      if (state.phase === "confirm") {
+        if (["1", "2", "3", "4"].includes(e.key)) {
+          e.preventDefault();
+          submitCombineChoice(Number(e.key) - 1);
+        }
+        return;
+      }
+
+      if (state.phase === "playing" && state.currentProblem) {
+        if (state.currentProblem.submode === "factor") {
+          if (e.key === "Escape" || e.key === "Backspace") {
+            state.selectedOrbIndices = [];
+            refreshFactorUI();
+          }
+        } else {
+          if (e.key === "1") { e.preventDefault(); dropIntoLane(0); }
+          else if (e.key === "2") { e.preventDefault(); dropIntoLane(1); }
+          else if (e.key === "3") { e.preventDefault(); dropIntoLane(2); }
+          else if (e.key === "ArrowLeft") { e.preventDefault(); moveFallingLane(-1); }
+          else if (e.key === "ArrowRight") { e.preventDefault(); moveFallingLane(1); }
+          else if (e.key === "ArrowDown" || e.key === " ") {
+            e.preventDefault();
+            if (state.falling) dropIntoLane(state.falling.laneIdx);
+          }
+        }
+      }
+    }
+
+    window.addEventListener("keydown", onKeyDown);
+
+    function destroy() {
+      if (state.destroyed) return;
+      state.destroyed = true;
+      stopLoop();
+      state.timeouts.forEach((id) => clearTimeout(id));
+      state.timeouts.clear();
+      window.removeEventListener("keydown", onKeyDown);
+      container.innerHTML = "";
+    }
+
+    if (queue.length === 0) {
+      els.prompt.textContent = "問題データが見つかりませんでした。";
+      els.playfield.innerHTML = "";
+      updateHud();
+    } else {
+      loadProblem();
+    }
+
+    return { destroy };
+  }
+
+  window.MathGameAlgebraDrop = { mount };
+})();
+
+</script>

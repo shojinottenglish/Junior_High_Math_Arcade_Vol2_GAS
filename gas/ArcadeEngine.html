@@ -1,0 +1,2510 @@
+<script>
+/**
+ * ArcadeEngine.html
+ * 中学数学ゲームアーケード Vol.2 — 純JS問題生成エンジン＆24体キャラガチャ図鑑
+ * ============================================================================
+ * ・全6大ゲーム × Lv.0〜Lv.3 厳密逆算問題生成（0ms超高速クライアント実行）
+ * ・30秒直感ミニ講義カタログ（6ゲーム × 4レベル）
+ * ・24体数学キャラガチャ図鑑（N×10 / R×8 / SR×4 / SSR×2、未所持優遇抽選＆重複コイン還元）
+ */
+(function (global) {
+  "use strict";
+
+  // ==========================================================================
+  // Constants & Level Metadata
+  // ==========================================================================
+  var GAME_IDS = [
+    "elevator",
+    "balance",
+    "graph_shooter",
+    "algebra_drop",
+    "geometry_bridge",
+    "boss_rpg"
+  ];
+
+  var LEVEL_META = [
+    { level: 0, label: "Lv.0 やりなおし基礎", badge: "超やさしい", summary: "小学校の計算・分数・小数・直感ルールから安心スタート！" },
+    { level: 1, label: "Lv.1 中1基礎", badge: "中1", summary: "正負の数・文字式・一次方程式・比例・おうぎ形の基本" },
+    { level: 2, label: "Lv.2 中2基礎", badge: "中2", summary: "多項式・連立方程式・一次関数・平行線と角・確率の基本" },
+    { level: 3, label: "Lv.3 中3・入試基礎", badge: "中3・入試", summary: "因数分解・平方根・二次方程式・放物線・円周角・三平方の定理" }
+  ];
+
+  // ==========================================================================
+  // Seedable PRNG & Math Helpers
+  // ==========================================================================
+  var _uidSeq = 0;
+
+  function uid(prefix) {
+    _uidSeq += 1;
+    var randHex = Math.floor(Math.random() * 0xffffffff).toString(16).padStart(8, "0");
+    return prefix + "_" + randHex.slice(0, 6) + (_uidSeq % 256).toString(16).padStart(2, "0");
+  }
+
+  function createRng(seed) {
+    var nextFloat;
+    if (typeof seed === "number" && Number.isFinite(seed)) {
+      var t = (seed >>> 0) || 1;
+      nextFloat = function () {
+        t += 0x6d2b79f5;
+        var r = Math.imul(t ^ (t >>> 15), 1 | t);
+        r ^= r + Math.imul(r ^ (r >>> 7), 61 | r);
+        return ((r ^ (r >>> 14)) >>> 0) / 4294967296;
+      };
+    } else {
+      nextFloat = function () {
+        return Math.random();
+      };
+    }
+
+    return {
+      random: nextFloat,
+      randint: function (lo, hi) {
+        return lo + Math.floor(nextFloat() * (hi - lo + 1));
+      },
+      randrange: function (start, stop, step) {
+        var st = step || 1;
+        var count = Math.max(1, Math.ceil((stop - start) / st));
+        return start + Math.floor(nextFloat() * count) * st;
+      },
+      choice: function (arr) {
+        return arr[Math.floor(nextFloat() * arr.length)];
+      },
+      shuffle: function (arr) {
+        for (var i = arr.length - 1; i > 0; i--) {
+          var j = Math.floor(nextFloat() * (i + 1));
+          var tmp = arr[i];
+          arr[i] = arr[j];
+          arr[j] = tmp;
+        }
+        return arr;
+      },
+      sample: function (arr, k) {
+        var copy = arr.slice();
+        this.shuffle(copy);
+        return copy.slice(0, k);
+      },
+      weightedChoice: function (items, weights) {
+        var total = 0;
+        for (var i = 0; i < weights.length; i++) total += weights[i];
+        var pick = nextFloat() * total;
+        var acc = 0;
+        for (var j = 0; j < items.length; j++) {
+          acc += weights[j];
+          if (pick < acc) return items[j];
+        }
+        return items[items.length - 1];
+      }
+    };
+  }
+
+  function gcd(a, b) {
+    var x = Math.abs(Math.trunc(a));
+    var y = Math.abs(Math.trunc(b));
+    while (y !== 0) {
+      var t = x % y;
+      x = y;
+      y = t;
+    }
+    return x || 1;
+  }
+
+  function lcm(a, b) {
+    return Math.abs(a * b) / gcd(a, b);
+  }
+
+  // Exact Fraction arithmetic matching Python fractions.Fraction
+  function Frac(n, d) {
+    var num = Math.trunc(n);
+    var den = d == null ? 1 : Math.trunc(d);
+    if (den === 0) throw new Error("Division by zero in Frac");
+    if (den < 0) {
+      num = -num;
+      den = -den;
+    }
+    var g = gcd(num, den);
+    this.n = (num / g) || 0;
+    this.d = den / g;
+  }
+
+  Frac.from = function (v) {
+    if (v instanceof Frac) return v;
+    if (typeof v === "number") {
+      if (Number.isInteger(v)) return new Frac(v, 1);
+      var s = String(v);
+      var dot = s.indexOf(".");
+      if (dot >= 0) {
+        var decLen = s.length - dot - 1;
+        var scale = Math.pow(10, decLen);
+        return new Frac(Math.round(v * scale), scale);
+      }
+      return new Frac(Math.round(v), 1);
+    }
+    var str = String(v).trim();
+    if (str.indexOf("/") >= 0) {
+      var parts = str.split("/");
+      return new Frac(Number(parts[0]), Number(parts[1]));
+    }
+    return Frac.from(Number(str));
+  };
+
+  Frac.prototype.add = function (other) {
+    var o = Frac.from(other);
+    return new Frac(this.n * o.d + o.n * this.d, this.d * o.d);
+  };
+  Frac.prototype.sub = function (other) {
+    var o = Frac.from(other);
+    return new Frac(this.n * o.d - o.n * this.d, this.d * o.d);
+  };
+  Frac.prototype.mul = function (other) {
+    var o = Frac.from(other);
+    return new Frac(this.n * o.n, this.d * o.d);
+  };
+  Frac.prototype.abs = function () {
+    return new Frac(Math.abs(this.n), this.d);
+  };
+  Frac.prototype.eq = function (other) {
+    var o = Frac.from(other);
+    return this.n === o.n && this.d === o.d;
+  };
+  Frac.prototype.lt = function (other) {
+    var o = Frac.from(other);
+    return this.n * o.d < o.n * this.d;
+  };
+
+  // ==========================================================================
+  // Exact Formatting Helpers
+  // ==========================================================================
+  function fmtSignedNum(n) {
+    return n < 0 ? "(" + n + ")" : String(n);
+  }
+
+  function fmtFracRaw(fr) {
+    var f = Frac.from(fr);
+    if (f.d === 1) return String(f.n);
+    if (f.n < 0) return "-\\frac{" + Math.abs(f.n) + "}{" + f.d + "}";
+    return "\\frac{" + f.n + "}{" + f.d + "}";
+  }
+
+  function fmtFrac(fr) {
+    return "$" + fmtFracRaw(fr) + "$";
+  }
+
+  function fmtDecimalFromTenths(tenths) {
+    if (tenths % 10 === 0) return String(Math.trunc(tenths / 10));
+    var sign = tenths < 0 ? "-" : "";
+    var a = Math.abs(tenths);
+    return sign + Math.floor(a / 10) + "." + (a % 10);
+  }
+
+  function simplifySqrt(n) {
+    if (n <= 0) throw new Error("n must be positive");
+    var outer = 1;
+    var inner = n;
+    var d = 2;
+    while (d * d <= inner) {
+      while (inner % (d * d) === 0) {
+        outer *= d;
+        inner = Math.trunc(inner / (d * d));
+      }
+      d += 1;
+    }
+    return [outer, inner];
+  }
+
+  function fmtSqrtRaw(outer, inner) {
+    if (outer === 0) return "0";
+    if (inner === 1) return String(outer);
+    if (outer === 1) return "\\sqrt{" + inner + "}";
+    if (outer === -1) return "-\\sqrt{" + inner + "}";
+    return outer + "\\sqrt{" + inner + "}";
+  }
+
+  function fmtLinearSide(coefX, constVal) {
+    var parts = [];
+    if (coefX !== 0) {
+      if (coefX === 1) parts.push("x");
+      else if (coefX === -1) parts.push("-x");
+      else parts.push(coefX + "x");
+    }
+    if (constVal !== 0) {
+      if (parts.length === 0) parts.push(String(constVal));
+      else if (constVal > 0) parts.push("+ " + constVal);
+      else parts.push("- " + Math.abs(constVal));
+    }
+    return parts.length > 0 ? parts.join(" ") : "0";
+  }
+
+  function fmtPolyXycRaw(cx, cy, cc) {
+    var entries = [[cx, "x"], [cy, "y"], [cc, ""]];
+    var parts = [];
+    for (var i = 0; i < entries.length; i++) {
+      var coef = entries[i][0];
+      var sym = entries[i][1];
+      if (coef === 0) continue;
+      if (parts.length === 0) {
+        if (sym) {
+          if (coef === 1) parts.push(sym);
+          else if (coef === -1) parts.push("-" + sym);
+          else parts.push(coef + sym);
+        } else {
+          parts.push(String(coef));
+        }
+      } else {
+        var sign = coef > 0 ? "+" : "-";
+        var ac = Math.abs(coef);
+        var term = sym ? (ac === 1 ? sym : ac + sym) : String(ac);
+        parts.push(sign + " " + term);
+      }
+    }
+    return parts.length > 0 ? parts.join(" ") : "0";
+  }
+
+  function fmtPolyXyc(cx, cy, cc) {
+    return "$" + fmtPolyXycRaw(cx, cy, cc) + "$";
+  }
+
+  function fmtQuadraticMonicRaw(b, c) {
+    var parts = ["x^2"];
+    if (b !== 0) {
+      if (b === 1) parts.push("+ x");
+      else if (b === -1) parts.push("- x");
+      else if (b > 0) parts.push("+ " + b + "x");
+      else parts.push("- " + Math.abs(b) + "x");
+    }
+    if (c !== 0) {
+      if (c > 0) parts.push("+ " + c);
+      else parts.push("- " + Math.abs(c));
+    }
+    return parts.join(" ");
+  }
+
+  function fmtFactorPair(p, q) {
+    var a = Math.min(p, q);
+    var b = Math.max(p, q);
+    function f(v) {
+      if (v > 0) return "(x + " + v + ")";
+      if (v < 0) return "(x - " + Math.abs(v) + ")";
+      return "x";
+    }
+    if (a === b) return "$" + f(a) + "^2$";
+    return "$" + f(a) + f(b) + "$";
+  }
+
+  function fmtCoeffA(a) {
+    var fr = Frac.from(a);
+    if (fr.eq(1)) return "";
+    if (fr.eq(-1)) return "-";
+    return fmtFracRaw(fr);
+  }
+
+  function fmtGraphEquation(funcType, a, b) {
+    var ca = fmtCoeffA(a);
+    if (funcType === "quadratic") return "$y = " + ca + "x^2$";
+    if (funcType === "proportion" || b === 0) return "$y = " + ca + "x$";
+    if (b > 0) return "$y = " + ca + "x + " + b + "$";
+    return "$y = " + ca + "x - " + Math.abs(b) + "$";
+  }
+
+  function fmtPiTerm(fr) {
+    var f = Frac.from(fr);
+    if (f.n === 0) return "$0$";
+    if (f.n === 1 && f.d === 1) return "$\\pi$";
+    if (f.n === -1 && f.d === 1) return "$-\\pi$";
+    if (f.d === 1) return "$" + f.n + "\\pi$";
+    return "$" + fmtFracRaw(f) + "\\pi$";
+  }
+
+  function buildUniqueIntChoices(correct, candidates, low, high, rng) {
+    var vals = [correct];
+    var seen = new Set([correct]);
+    for (var i = 0; i < candidates.length; i++) {
+      var c = candidates[i];
+      if (c >= low && c <= high && !seen.has(c)) {
+        seen.add(c);
+        vals.push(c);
+      }
+      if (vals.length === 4) break;
+    }
+    var offset = 1;
+    while (vals.length < 4 && offset <= (high - low) + 15) {
+      var deltas = [offset, -offset];
+      for (var k = 0; k < deltas.length; k++) {
+        var cand = correct + deltas[k];
+        if (cand >= low && cand <= high && !seen.has(cand)) {
+          seen.add(cand);
+          vals.push(cand);
+          if (vals.length === 4) break;
+        }
+      }
+      offset += 1;
+    }
+    rng.shuffle(vals);
+    return vals;
+  }
+
+  function buildUniqueStrChoices(correct, distractors, rng, fallbackFn) {
+    var vals = [correct];
+    var seen = new Set([correct]);
+    for (var i = 0; i < distractors.length; i++) {
+      var d = distractors[i];
+      if (d && !seen.has(d)) {
+        seen.add(d);
+        vals.push(d);
+      }
+      if (vals.length === 4) break;
+    }
+    var step = 1;
+    while (vals.length < 4 && step < 100) {
+      var cand = fallbackFn ? fallbackFn(step) : "$" + step + "$";
+      if (cand && !seen.has(cand)) {
+        seen.add(cand);
+        vals.push(cand);
+      }
+      step += 1;
+    }
+    rng.shuffle(vals);
+    return { choices: vals, answerIndex: vals.indexOf(correct) };
+  }
+
+  function deepClone(obj) {
+    return JSON.parse(JSON.stringify(obj));
+  }
+
+  // ==========================================================================
+  // Games Catalog & 30-Second Intuitive Mini-Lessons (All 6 Games x Lv.0-Lv.3)
+  // ==========================================================================
+  var GAMES_CATALOG = [
+    {
+      id: "elevator",
+      title: "プラス・マイナスエレベーター",
+      short_title: "エレベーター",
+      domain: "正負の数・絶対値・加減乗除",
+      global_name: "MathGameElevator",
+      icon: "🛗",
+      color: "#0ea5e9",
+      accent: "#38bdf8",
+      tagline: "ビルの地上階と地下階を移動して正負の数を体感！",
+      description: "エレベーターで階を上下移動しながら、正負の数のたし算・ひき算・かけ算を直感的にマスターしよう！",
+      controls: "到着する階ボタンをクリック（または数字キー）でエレベーターを動かそう！",
+      levels: LEVEL_META,
+      mini_lessons: {
+        "0": {
+          title: "30秒直感ミニ講義：エレベーターで0階より下を知ろう！",
+          rules: [
+            "プラス（＋）は「上の階へあがる」、マイナス（－）は「下の階へおりる」合図！",
+            "0階（地上入口）より下は、地下1階＝ -1、地下2階＝ -2 になるよ。",
+            "例：2階から5階おりると、0階を通りすぎて地下3階（-3）に到着！"
+          ],
+          example: {
+            question: "$2 - 5$",
+            steps: ["2階から2つおりると0階", "あと3つおりるから地下3階（$-3$）"],
+            answer: "$-3$"
+          },
+          tip: "まずは0階まで何階分あるか考えるとカンタン！"
+        },
+        "1": {
+          title: "30秒直感ミニ講義：かっこ付き正負のたし算・ひき算",
+          rules: [
+            "「＋（－数字）」は、そのまま下にさがる（ひき算）と同じ！",
+            "「－（－数字）」は、マイナスが2回でひっくり返って「＋（上にあがる）」になる！",
+            "スタートが地下階（マイナス）でも、上に行けば0に近づくよ。"
+          ],
+          example: {
+            question: "$-3 - (-5)$",
+            steps: ["「$-(-5)$」は「$+ 5$」に変身！", "$-3 + 5 = 2$（地下3階から5階あがって2階）"],
+            answer: "$2$"
+          },
+          tip: "『－（－）』を見たらすかさず『＋』に書きかえよう！"
+        },
+        "2": {
+          title: "30秒直感ミニ講義：符号のルール（かけ算・わり算＆連続移動）",
+          rules: [
+            "同符号どうし（＋×＋、－×－）はプラス！異符号どうし（＋×－、－×＋）はマイナス！",
+            "わり算もかけ算とまったく同じ符号ルールでOK。",
+            "2ステップ移動は、左から順番に1回ずつエレベーターを動かせば確実！"
+          ],
+          example: {
+            question: "$(-3) \\times (-2)$",
+            steps: ["マイナス × マイナス → 符号はプラス！", "$3 \\times 2 = 6$ なので答えは $6$"],
+            answer: "$6$"
+          },
+          tip: "計算する前に『まず答えの符号が＋か－か』を決めるとミスゼロ！"
+        },
+        "3": {
+          title: "30秒直感ミニ講義：累乗・四則混合エレベーター",
+          rules: [
+            "かけ算・わり算は、たし算・ひき算より先に計算するよ。",
+            "$(-2)^2 = (-2) \\times (-2) = +4$（かっこの外に2乗ならマイナスも2回かける！）",
+            "$-2^2 = -(2 \\times 2) = -4$（かっこがなければ2だけ2乗してマイナスは残る！）"
+          ],
+          example: {
+            question: "$3 + (-2) \\times 4$",
+            steps: ["かけ算を先に計算：$(-2) \\times 4 = -8$", "つぎにたし算：$3 + (-8) = -5$"],
+            answer: "$-5$"
+          },
+          tip: "計算の順番は『累乗 → かけわり → たしひき』の3ステップ！"
+        }
+      }
+    },
+    {
+      id: "balance",
+      title: "バランス天秤マジック",
+      short_title: "天秤マジック",
+      domain: "一次方程式・移項・係数割り",
+      global_name: "MathGameBalance",
+      icon: "⚖️",
+      color: "#8b5cf6",
+      accent: "#a78bfa",
+      tagline: "左右の皿をつり合わせたまま『x = ？』の正体をあばけ！",
+      description: "天秤の左右に同じ操作をして、おもりを取り除いたり割ったりしながら一次方程式を直感的に解こう！",
+      controls: "ガイド操作ボタンで天秤を操作して、左皿を『x だけ』にしよう！（クイック回答もOK）",
+      levels: LEVEL_META,
+      mini_lessons: {
+        "0": {
+          title: "30秒直感ミニ講義：天秤の基本（1ステップ方程式）",
+          rules: [
+            "＝（イコール）は『左の皿と右の皿の重さがぴったり同じ』という意味！",
+            "左に「＋3」がじゃまなら、両方の皿から「3をひく」とバランスを保ったまま消せるよ。",
+            "左が「$2x$」なら、両方の皿を「2でわる」と $x$ 1個分の重さがわかる！"
+          ],
+          example: {
+            question: "$x + 4 = 11$",
+            steps: ["両辺から4をひく：$x + 4 - 4 = 11 - 4$", "$x = 7$"],
+            answer: "$x = 7$"
+          },
+          tip: "左を『xだけ』にするために、じゃまな数を反対の計算で消そう！"
+        },
+        "1": {
+          title: "30秒直感ミニ講義：2ステップ方程式（移項 → わり算）",
+          rules: [
+            "ステップ1：数字だけの項を右の皿へ移す（符号が＋と－でひっくり返る＝移項）！",
+            "ステップ2：最後に $x$ の前の数（係数）で両辺をわる！",
+            "答えが出たら元の式の $x$ に入れて、左＝右になるか確かめると完璧！"
+          ],
+          example: {
+            question: "$2x + 3 = 11$",
+            steps: ["両辺から3をひく：$2x = 8$", "両辺を2でわる：$x = 4$"],
+            answer: "$x = 4$"
+          },
+          tip: "順番は『たしひき（移項）が先、わり算が最後』！"
+        },
+        "2": {
+          title: "30秒直感ミニ講義：両辺に x がある方程式",
+          rules: [
+            "$x$ のついた項はぜんぶ左辺へ、数字だけの項はぜんぶ右辺へ集めよう！",
+            "＝をまたいで引っ越す（移項する）ときは、必ず符号を逆（＋⇔－）にするよ。",
+            "整理して $ax = b$ の形になったら、両辺を $a$ でわってフィニッシュ！"
+          ],
+          example: {
+            question: "$5x - 4 = 2x + 8$",
+            steps: ["$2x$ を左へ、$-4$ を右へ移項：$5x - 2x = 8 + 4$", "$3x = 12$ → 両辺を3でわって $x = 4$"],
+            answer: "$x = 4$"
+          },
+          tip: "『文字は左、数字は右』が方程式のゴールデンルール！"
+        },
+        "3": {
+          title: "30秒直感ミニ講義：負の係数＆マイナス解の方程式",
+          rules: [
+            "整理したあと $-2x = 10$ のように $x$ の前がマイナスになってもあわてない！",
+            "両辺をそのままマイナスごと（$-2$ で）われば、符号が反転して $x = -5$ になるよ。",
+            "負の数の移項とわり算の符号チェックが高校入試の計算力アップのカギ！"
+          ],
+          example: {
+            question: "$x + 7 = 3x - 5$",
+            steps: ["両辺から $3x$ と $7$ を移項：$-2x = -12$", "両辺を $-2$ でわる：$x = 6$"],
+            answer: "$x = 6$"
+          },
+          tip: "両辺をマイナスでわるときは『マイナス÷マイナス＝プラス』に注意！"
+        }
+      }
+    },
+    {
+      id: "graph_shooter",
+      title: "グラフ・レーザーシューター",
+      short_title: "グラフレーザー",
+      domain: "座標・比例・一次関数・放物線 y=ax²",
+      global_name: "MathGameGraphShooter",
+      icon: "🎯",
+      color: "#f43f5e",
+      accent: "#fb7185",
+      tagline: "傾き a と切片 b を合わせてターゲットをレーザー撃ち抜き！",
+      description: "座標平面に光るターゲット星をすべて貫く直線・放物線の式を見つけて、レーザーを発射しよう！",
+      controls: "ダイヤルで a（傾き/開き）と b（切片）を調整して、発射ボタンでターゲットを一掃！",
+      levels: LEVEL_META,
+      mini_lessons: {
+        "0": {
+          title: "30秒直感ミニ講義：比例 $y = ax$ のレーザー照準",
+          rules: [
+            "比例 $y = ax$ のグラフは、必ずど真ん中の原点 $(0, 0)$ を通るまっすぐな直線！",
+            "$a$ は『右に1すすんだとき、上にいくつ上がるか』を表す傾きだよ。",
+            "ターゲットの座標 $(x, y)$ を $a = y \\div x$ にあてはめるだけで一発命中！"
+          ],
+          example: {
+            question: "$(2, 4)$ を通る比例 $y = ax$",
+            steps: ["右に2で上に4 → 右に1で上に2", "$a = 4 \\div 2 = 2$ だから $y = 2x$"],
+            answer: "$y = 2x$"
+          },
+          tip: "原点 $(0, 0)$ からターゲットまで『右にいくつ、上にいくつ』を数えよう！"
+        },
+        "1": {
+          title: "30秒直感ミニ講義：マイナス＆分数の傾きマスター",
+          rules: [
+            "$a$ がプラスなら「右上がり」、$a$ がマイナスなら「右下がり」のレーザーになるよ！",
+            "$a = \\frac{1}{2}$ (0.5) は「右に2すすんで上に1あがる」ゆるやかな坂道！",
+            "どんなターゲットでも $a = \\frac{y}{x}$ で確実に傾きが求まるよ。"
+          ],
+          example: {
+            question: "$(2, -4)$ を通る比例 $y = ax$",
+            steps: ["右下がりなので $a$ はマイナス！", "$a = -4 \\div 2 = -2$ → $y = -2x$"],
+            answer: "$y = -2x$"
+          },
+          tip: "右上がりはプラス、右下がりはマイナス！まず向きを見よう！"
+        },
+        "2": {
+          title: "30秒直感ミニ講義：一次関数 $y = ax + b$ の2ステップ照準",
+          rules: [
+            "まず $y$ 軸（たての真ん中の線）と交わる高さが「切片 $b$」だよ！",
+            "つぎに、ある点から次の点へ『右にいくつ、上下にいくつ』動くかで傾き $a = \\frac{y\\text{の増加量}}{x\\text{の増加量}}$ を決める！",
+            "切片 $b$ で上下スライド、傾き $a$ で角度を回すイメージで狙おう！"
+          ],
+          example: {
+            question: "$(0, 1)$ と $(2, 5)$ を通る直線",
+            steps: ["$y$ 軸と $(0, 1)$ で交わるから $b = 1$", "右に2で上に4あがるから $a = 4 \\div 2 = 2$ → $y = 2x + 1$"],
+            answer: "$y = 2x + 1$"
+          },
+          tip: "先に $b$（y軸の高さ）を合わせてから、$a$（傾き）を回すと超カンタン！"
+        },
+        "3": {
+          title: "30秒直感ミニ講義：放物線 $y = ax^2$ レーザー＆入試一次関数",
+          rules: [
+            "放物線 $y = ax^2$ は原点 $(0, 0)$ を頂点とする左右対称のU字カーブ！",
+            "$a > 0$ なら上に開くU字、$a < 0$ なら下に開く山なりになるよ。",
+            "通る点 $(x, y)$ を見つけたら $a = \\frac{y}{x^2}$ で一発決定！（例：$(2, 2)$ なら $a = 2/4 = 0.5$）"
+          ],
+          example: {
+            question: "$(-2, 4)$ と $(2, 4)$ を通る放物線 $y = ax^2$",
+            steps: ["上に開くから $a > 0$", "$x = 2, y = 4$ を代入：$4 = a \\times 2^2 = 4a$ → $a = 1$"],
+            answer: "$y = x^2$"
+          },
+          tip: "$x = 1$ のときの $y$ の値がそのまま $a$ になるよ！"
+        }
+      }
+    },
+    {
+      id: "algebra_drop",
+      title: "どうるいこう・ブロック合体＆因数分解",
+      short_title: "ブロック合体",
+      domain: "文字式・同類項・展開・因数分解",
+      global_name: "MathGameAlgebraDrop",
+      icon: "🧩",
+      color: "#10b981",
+      accent: "#34d399",
+      tagline: "同じ文字ブロックをレーンに仕分け合体！Lv.3は因数分解ペア探し！",
+      description: "落ちてくる文字式ブロックを『xレーン』『yレーン』『数字レーン』に仕分けて合体！Lv.3では因数分解のペアを探し出そう！",
+      controls: "Lv.0〜2はブロックを正しいレーンに仕分けて合体！Lv.3は足してb・掛けてcになる2つの数字をタップ！",
+      levels: LEVEL_META,
+      mini_lessons: {
+        "0": {
+          title: "30秒直感ミニ講義：同じなかま（同類項）を合体しよう！",
+          rules: [
+            "「$2x$」と「$3x$」みたいに同じ文字がついたものは、前の数字（係数）をたして合体できるよ！",
+            "文字がついた「$x$」と、数字だけの「$4$」は別チームだから混ぜずに並べて書くよ。",
+            "リンゴ2個＋リンゴ3個＝リンゴ5個（$5x$）と同じ感覚でOK！"
+          ],
+          example: {
+            question: "$2x + 3 + 4x$",
+            steps: ["$x$ チームを合体：$2x + 4x = 6x$", "数字チームの $+3$ はそのまま → $6x + 3$"],
+            answer: "$6x + 3$"
+          },
+          tip: "『$x$ は $x$ どうし、数字は数字どうし』でレーン分けしよう！"
+        },
+        "1": {
+          title: "30秒直感ミニ講義：マイナス付きの同類項をスッキリ合体",
+          rules: [
+            "ブロックの左についている符号（＋や－）は、そのブロックとセットで動かそう！",
+            "$1x$ は「1」を省略して「$x$」、$-1x$ は「$-x$」と書くのが数学のルールだよ。",
+            "合体して係数が $0$ になったら、その文字ごとスッキリ消えるよ！"
+          ],
+          example: {
+            question: "$5x - 3 - 2x + 7$",
+            steps: ["$x$ チーム：$5x - 2x = 3x$", "数字チーム：$-3 + 7 = +4$ → $3x + 4$"],
+            answer: "$3x + 4$"
+          },
+          tip: "符号をブロックの前にくっつけたままチーム分けするのがコツ！"
+        },
+        "2": {
+          title: "30秒直感ミニ講義：x・y・数字の3レーン仕分け合体",
+          rules: [
+            "$x$ レーン、$y$ レーン、数字レーンの3つにしっかり仕分けしよう！",
+            "$x$ と $y$ は文字が違うので絶対に足し合わせないよ（$3x + 2y$ はそれ以上合体しない）。",
+            "答えを書くときは『$x$ → $y$ → 数字』の順番に並べるとキレイ！"
+          ],
+          example: {
+            question: "$4x - 2y - x + 5y$",
+            steps: ["$x$ チーム：$4x - 1x = 3x$", "$y$ チーム：$-2y + 5y = +3y$ → $3x + 3y$"],
+            answer: "$3x + 3y$"
+          },
+          tip: "『$-x$』は『$-1x$』のこと！隠れた1を忘れないようにしよう！"
+        },
+        "3": {
+          title: "30秒直感ミニ講義：因数分解『たしてb・かけてc』ペア探し",
+          rules: [
+            "$x^2 + bx + c = (x + p)(x + q)$ に分解するカギは、2つの数 $p, q$ を見つけること！",
+            "ルールはたった1つ：「たして $b$」「かけて $c$」になるペアを探すだけ！",
+            "コツ：先に「かけて $c$」になる組み合わせを思い浮かべてから、たして $b$ になる組を選ぼう！"
+          ],
+          example: {
+            question: "$x^2 + 5x + 6$",
+            steps: ["かけて $+6$ になる組：$(1,6), (2,3)$", "たして $+5$ になるのは $2$ と $3$ → $(x + 2)(x + 3)$"],
+            answer: "$(x + 2)(x + 3)$"
+          },
+          tip: "『かけ算から探す』とスピードが3倍になるよ！"
+        }
+      }
+    },
+    {
+      id: "geometry_bridge",
+      title: "かくど＆ピタゴラス・ブリッジ",
+      short_title: "図形ブリッジ",
+      domain: "おうぎ形・平行線と角・多角形・円周角・三平方",
+      global_name: "MathGameGeometryBridge",
+      icon: "🌉",
+      color: "#f59e0b",
+      accent: "#fbbf24",
+      tagline: "図形の角度と長さを計算して、崩れた橋をつなげよう！",
+      description: "SVGのきれいな図形を見ながら、角度・多角形・おうぎ形・円周角・三平方の定理を解いて橋を完成させよう！",
+      controls: "図形のヒントを見て4つのパーツから正解を選ぶと、橋がつながってキャラクターが渡るよ！",
+      levels: LEVEL_META,
+      mini_lessons: {
+        "0": {
+          title: "30秒直感ミニ講義：三角形の180°と一直線の180°",
+          rules: [
+            "三角形の3つの角をぜんぶたすと、必ず $180^\\circ$！",
+            "まっすぐな一直線の角度も $180^\\circ$（となりの角は $180^\\circ -$ わかっている角）。",
+            "半円（中心角 $180^\\circ$）は円のちょうど半分（$\\frac{1}{2}$）、$90^\\circ$ は $\\frac{1}{4}$ だよ！"
+          ],
+          example: {
+            question: "三角形の2つの角が $60^\\circ$ と $50^\\circ$ のとき、残りの角は？",
+            steps: ["わかっている2つをたす：$60^\\circ + 50^\\circ = 110^\\circ$", "$180^\\circ - 110^\\circ = 70^\\circ$"],
+            answer: "$70^\\circ$"
+          },
+          tip: "『180からひく』だけで解ける図形問題がいっぱいあるよ！"
+        },
+        "1": {
+          title: "30秒直感ミニ講義：おうぎ形と平行線の基本角",
+          rules: [
+            "おうぎ形の弧の長さ $= 2\\pi r \\times \\frac{\\text{中心角}}{360}$、面積 $= \\pi r^2 \\times \\frac{\\text{中心角}}{360}$！",
+            "平行な2本の線に直線が交わると、同じ位置の「同位角」とZ字の「錯角」はぴったり等しい！",
+            "二等辺三角形は底の2つの角（底角）が同じ大きさだよ。"
+          ],
+          example: {
+            question: "半径 $6$、中心角 $60^\\circ$ のおうぎ形の弧の長さは？",
+            steps: ["割合は $\\frac{60}{360} = \\frac{1}{6}$", "円周 $12\\pi \\times \\frac{1}{6} = 2\\pi$"],
+            answer: "$2\\pi$"
+          },
+          tip: "中心角の割合 $\\frac{a}{360}$ を最初に約分すると計算が一瞬！"
+        },
+        "2": {
+          title: "30秒直感ミニ講義：外角の定理と多角形の角",
+          rules: [
+            "三角形の1つの外角は、そのとなりにない2つの内角の和に等しい（スリッパの法則）！",
+            "$n$ 角形の内角の和は $180^\\circ \\times (n - 2)$（三角形が $n-2$ 個できるから！）。",
+            "多角形の外角の和は何角形でも必ず $360^\\circ$！正 $n$ 角形の1つの外角は $360^\\circ \\div n$。"
+          ],
+          example: {
+            question: "五角形の内角の和は？",
+            steps: ["$n = 5$ を公式に代入：$180^\\circ \\times (5 - 2)$", "$180^\\circ \\times 3 = 540^\\circ$"],
+            answer: "$540^\\circ$"
+          },
+          tip: "正多角形の1つの内角は『180° − 1つの外角』で求めると超ラク！"
+        },
+        "3": {
+          title: "30秒直感ミニ講義：円周角の定理＆三平方の定理",
+          rules: [
+            "円周角は同じ弧の中心角のちょうど半分！直径の上に立つ円周角はいつでも $90^\\circ$！",
+            "直角三角形では、斜辺 $c$ に対して $a^2 + b^2 = c^2$（三平方の定理）が必ず成り立つ！",
+            "よく出る黄金比 $(3,4,5), (5,12,13), (1,1,\\sqrt{2})$ を覚えると入試で圧倒的有利！"
+          ],
+          example: {
+            question: "直角をはさむ2辺が $6, 8$ のとき、斜辺 $c$ は？",
+            steps: ["$c^2 = 6^2 + 8^2 = 36 + 64 = 100$", "$c > 0$ より $c = \\sqrt{100} = 10$"],
+            answer: "$10$"
+          },
+          tip: "斜辺を求めるなら『たし算』、他の辺を求めるなら『ひき算』！"
+        }
+      }
+    },
+    {
+      id: "boss_rpg",
+      title: "ルート＆計算ダンジョン・ボスバトル",
+      short_title: "計算ボスRPG",
+      domain: "分数・小数・四則・連立・確率・平方根・二次方程式",
+      global_name: "MathGameBossRPG",
+      icon: "⚔️",
+      color: "#ef4444",
+      accent: "#f87171",
+      tagline: "計算スキルで攻撃！コンボを決めて数学モンスターを撃破せよ！",
+      description: "小学校のやりなおし分数・小数から、中3の平方根・二次方程式まで！立ちはだかる数学ボスを正解アタックで倒そう！",
+      controls: "4つの魔法コマンドから正しい答えを選んで攻撃！連続正解でクリティカルコンボ発動！",
+      levels: LEVEL_META,
+      mini_lessons: {
+        "0": {
+          title: "30秒直感ミニ講義：分数・小数・割合のやりなおし必殺技",
+          rules: [
+            "分数のたし算・ひき算は「分母（下の数）」をそろえてから分子（上の数）だけ計算！",
+            "小数のたしひきは「小数点の位置をたてにそろえる」だけ！",
+            "割合の○%は「$\\times \\frac{\\bigcirc}{100}$」（例：10%＝$\\frac{1}{10}$、25%＝$\\frac{1}{4}$）で一発！"
+          ],
+          example: {
+            question: "$\\frac{1}{2} + \\frac{1}{6}$",
+            steps: ["分母を6にそろえる：$\\frac{3}{6} + \\frac{1}{6} = \\frac{4}{6}$", "2で約分して $\\frac{2}{3}$"],
+            answer: "$\\frac{2}{3}$"
+          },
+          tip: "最後に約分できないかチェックするのがクリティカルの秘訣！"
+        },
+        "1": {
+          title: "30秒直感ミニ講義：中1計算・代入・一次方程式アタック",
+          rules: [
+            "文字への代入は、負の数を入れるとき必ずかっこ()をつけて符号ミスを防ごう！",
+            "正負の四則混合は「かけわり → たしひき」の順で確実に仕留める！",
+            "一次方程式は「移項してわり算」でスッキリ解けるよ。"
+          ],
+          example: {
+            question: "$x = -3$ のとき $2x + 5$ の値は？",
+            steps: ["$x$ に $(-3)$ を代入：$2 \\times (-3) + 5$", "$-6 + 5 = -1$"],
+            answer: "$-1$"
+          },
+          tip: "マイナスの代入には『かっこバリア()』をつけよう！"
+        },
+        "2": {
+          title: "30秒直感ミニ講義：連立方程式・一次関数・確率の必殺技",
+          rules: [
+            "連立方程式は2つの式をたしたりひいたりして、文字を1つ消す（加減法）のが王道！",
+            "確率 $= \\frac{\\text{あてはまる場合の数}}{\\text{起こりうるすべての場合の数}}$（必ず最後まで約分！）。",
+            "一次関数 $y = ax + b$ の変化の割合は、いつでも傾き $a$ と同じ！"
+          ],
+          example: {
+            question: "$x + y = 7,\\; x - y = 3$ のとき $x$ は？",
+            steps: ["2つの式をそのまま足す：$2x = 10$", "両辺を2でわって $x = 5$"],
+            answer: "$5$"
+          },
+          tip: "連立は『符号が逆の文字を足して消す』と一撃必殺！"
+        },
+        "3": {
+          title: "30秒直感ミニ講義：平方根・展開・二次方程式ドラゴン攻略",
+          rules: [
+            "平方根は中身の2乗ペアを外に出して簡単化！（例：$\\sqrt{12} = \\sqrt{4 \\times 3} = 2\\sqrt{3}$）",
+            "ルートの中身が同じものどうしだけ、文字式みたいにたし算・ひき算できるよ！",
+            "二次方程式 $(x - a)(x - b) = 0$ の解は $x = a, b$（符号が逆になることに注意！）。"
+          ],
+          example: {
+            question: "$\\sqrt{12} + \\sqrt{27}$",
+            steps: ["$\\sqrt{12} = 2\\sqrt{3}$、$\\sqrt{27} = 3\\sqrt{3}$ に変身！", "$2\\sqrt{3} + 3\\sqrt{3} = 5\\sqrt{3}$"],
+            answer: "$5\\sqrt{3}$"
+          },
+          tip: "$4, 9, 16, 25$ の倍数がルートの中にあったら外へ出そう！"
+        }
+      }
+    }
+  ];
+
+  var GAMES_BY_ID = {};
+  GAMES_CATALOG.forEach(function (g) { GAMES_BY_ID[g.id] = g; });
+
+  // ==========================================================================
+  // Game 1: elevator (プラス・マイナスエレベーター)
+  // ==========================================================================
+  function genElevator(level, rng) {
+    var minF = -12;
+    var maxF = 12;
+    var start = 0, target = 0, opLabel = "", prompt = "", hint = "", expl = "", topic = "", traps = [];
+
+    if (level === 0) {
+      for (var tries = 0; tries < 100; tries++) {
+        start = rng.randint(0, 8);
+        if (rng.random() < 0.45) {
+          var delta = rng.randint(1, 6);
+          target = start + delta;
+          if (target >= minF && target <= maxF) {
+            opLabel = "+ " + delta;
+            prompt = "$" + start + "$ 階から上へ $" + delta + "$ 階あがると何階？ ($ " + start + " + " + delta + " $)";
+            hint = start + " から " + delta + " つ上へ数えよう！";
+            expl = start + " 階から上へ " + delta + " 階あがるので、$" + start + " + " + delta + " = " + target + "$ 階です。";
+            topic = "たし算（上の階へ）";
+            traps = [start - delta, target + 1, target - 1, target + 2];
+            break;
+          }
+        } else {
+          var delta2 = rng.randint(1, 8);
+          target = start - delta2;
+          if (target >= -5 && target <= maxF) {
+            opLabel = "- " + delta2;
+            prompt = "$" + start + "$ 階から下へ $" + delta2 + "$ 階おりると何階？ ($ " + start + " - " + delta2 + " $)";
+            hint = target < 0 ? "0階より下へおりるとマイナス（地下階）になるよ！" : start + " から " + delta2 + " つ下へおりよう！";
+            if (target < 0) {
+              expl = start + " 階から " + start + " つおりて0階、さらにあと $" + Math.abs(target) + "$ つおりるので $" + start + " - " + delta2 + " = " + target + "$ 階（地下" + Math.abs(target) + "階）です。";
+              topic = "0をこえるひき算";
+            } else {
+              expl = start + " 階から下へ " + delta2 + " 階おりるので、$" + start + " - " + delta2 + " = " + target + "$ 階です。";
+              topic = "ひき算（下の階へ）";
+            }
+            traps = [start + delta2, -target, target + 1, target - 1];
+            break;
+          }
+        }
+      }
+    } else if (level === 1) {
+      for (var t1 = 0; t1 < 100; t1++) {
+        start = rng.randint(-8, 8);
+        var kind = rng.choice(["add_pos", "add_neg", "sub_pos", "sub_neg"]);
+        var k = rng.randint(1, 8);
+        var expr = "";
+        if (kind === "add_pos") {
+          target = start + k;
+          opLabel = "+ " + k;
+          expr = start + " + " + k;
+          topic = "正負のたし算";
+          hint = start + " 階から上へ " + k + " 階あがろう！";
+          expl = "$" + start + " + " + k + " = " + target + "$ です。";
+          traps = [start - k, -target, target + 2, target - 1];
+        } else if (kind === "add_neg") {
+          target = start - k;
+          opLabel = "+ (-" + k + ")";
+          expr = start + " + (-" + k + ")";
+          topic = "負の数をたす";
+          hint = "「+(-" + k + ")」は下へ " + k + " 階おりるのと同じだよ！";
+          expl = "負の数をたすのはひき算と同じ。$" + start + " - " + k + " = " + target + "$ です。";
+          traps = [start + k, -target, target + 1, target - 2];
+        } else if (kind === "sub_pos") {
+          target = start - k;
+          opLabel = "- " + k;
+          expr = start + " - " + k;
+          topic = "正負のひき算";
+          hint = start + " 階から下へ " + k + " 階おりよう！";
+          expl = "$" + start + " - " + k + " = " + target + "$ です。";
+          traps = [start + k, -target, target - 1, target + 2];
+        } else {
+          target = start + k;
+          opLabel = "- (-" + k + ")";
+          expr = start + " - (-" + k + ")";
+          topic = "負の数をひく";
+          hint = "「-(-" + k + ")」はマイナスが2回で「+" + k + "」（上へあがる）になるよ！";
+          expl = "負の数をひくのは正の数をたすのと同じ。$" + start + " - (-" + k + ") = " + start + " + " + k + " = " + target + "$ です。";
+          traps = [start - k, -target, target + 1, target - 2];
+        }
+        if (target >= minF && target <= maxF) {
+          prompt = "現在 $" + start + "$ 階。操作 $" + opLabel + "$ のあと何階？ ($" + expr + "$)";
+          break;
+        }
+      }
+    } else if (level === 2) {
+      for (var t2 = 0; t2 < 120; t2++) {
+        var mode = rng.choice(["mul", "div", "two_step"]);
+        if (mode === "mul") {
+          start = rng.choice([-6, -5, -4, -3, -2, -1, 1, 2, 3, 4, 5, 6]);
+          var mult = rng.choice([-3, -2, 2, 3]);
+          target = start * mult;
+          if (target >= minF && target <= maxF) {
+            opLabel = "× " + fmtSignedNum(mult);
+            var exprM = fmtSignedNum(start) + " \\times " + fmtSignedNum(mult);
+            topic = "正負のかけ算";
+            hint = "同符号どうしは＋、異符号どうしは－になるよ！";
+            expl = "符号に注意して計算すると、$" + exprM + " = " + target + "$ です。";
+            prompt = "現在 $" + start + "$ 階。操作 $" + opLabel + "$ で何階へワープ？ ($" + exprM + "$)";
+            traps = [-target, start + mult, target + mult, target - 2];
+            break;
+          }
+        } else if (mode === "div") {
+          var div = rng.choice([-4, -3, -2, 2, 3, 4]);
+          var quot = rng.choice([-4, -3, -2, -1, 1, 2, 3, 4]);
+          start = div * quot;
+          target = quot;
+          if (start >= minF && start <= maxF && target >= minF && target <= maxF) {
+            opLabel = "÷ " + fmtSignedNum(div);
+            var exprD = fmtSignedNum(start) + " \\div " + fmtSignedNum(div);
+            topic = "正負のわり算";
+            hint = "わり算の符号もかけ算と同じ（同符号→＋、異符号→－）！";
+            expl = "$" + exprD + " = " + target + "$ です。";
+            prompt = "現在 $" + start + "$ 階。操作 $" + opLabel + "$ で何階へ移動？ ($" + exprD + "$)";
+            traps = [-target, target + 2, target - 2, start - div];
+            break;
+          }
+        } else {
+          start = rng.randint(-6, 6);
+          var a = rng.choice([-5, -4, -3, -2, -1, 1, 2, 3, 4, 5]);
+          var b = rng.choice([-5, -4, -3, -2, -1, 1, 2, 3, 4, 5]);
+          var op2 = rng.choice(["+", "-"]);
+          var mid = start + a;
+          target = op2 === "+" ? mid + b : mid - b;
+          if (target >= minF && target <= maxF && mid >= minF && mid <= maxF) {
+            var sA = a > 0 ? "+ " + a : "+ (" + a + ")";
+            var sB = op2 === "+" ? "+ " + fmtSignedNum(b) : "- " + fmtSignedNum(b);
+            opLabel = sA + " " + sB;
+            var expr2 = start + " " + opLabel;
+            topic = "2ステップ正負加減";
+            hint = "まず左から計算して " + start + " と " + a + " を合わせたあと、後ろを計算しよう！";
+            expl = "左から順に計算：$" + start + " " + sA + " = " + mid + "$、つぎに $" + mid + " " + sB + " = " + target + "$ です。";
+            prompt = "現在 $" + start + "$ 階。連続操作 $" + opLabel + "$ のあと何階？ ($" + expr2 + "$)";
+            traps = [-target, mid + (op2 === "+" ? -b : b), target + 2, target - 2];
+            break;
+          }
+        }
+      }
+    } else {
+      for (var t3 = 0; t3 < 150; t3++) {
+        var mode3 = rng.choice(["mul_add", "add_sq", "sub_sq", "div_add"]);
+        if (mode3 === "mul_add") {
+          start = rng.choice([-5, -4, -3, -2, -1, 1, 2, 3, 4, 5]);
+          var m = rng.choice([-3, -2, 2, 3]);
+          var c = rng.choice([-6, -5, -4, -3, -2, 2, 3, 4, 5, 6]);
+          var prod = start * m;
+          target = prod + c;
+          if (target >= minF && target <= maxF) {
+            var sc = c > 0 ? "+ " + c : "- " + Math.abs(c);
+            opLabel = "× " + fmtSignedNum(m) + " " + sc;
+            var exprMA = fmtSignedNum(start) + " \\times " + fmtSignedNum(m) + " " + sc;
+            topic = "四則混合エレベーター";
+            hint = "かけ算を先に計算してから、たし算・ひき算をしよう！";
+            expl = "かけ算が先：$" + fmtSignedNum(start) + " \\times " + fmtSignedNum(m) + " = " + prod + "$。つぎに $" + prod + " " + sc + " = " + target + "$ です。";
+            prompt = "現在 $" + start + "$ 階。混合操作 $" + opLabel + "$ のあと何階？ ($" + exprMA + "$)";
+            traps = [-target, (start + c) * m, prod - c, target + 2];
+            break;
+          }
+        } else if (mode3 === "add_sq") {
+          start = rng.randint(-9, 3);
+          var base = rng.choice([-3, -2, 2, 3]);
+          var sq = base * base;
+          target = start + sq;
+          if (target >= minF && target <= maxF) {
+            var bstr = base < 0 ? "(" + base + ")^2" : base + "^2";
+            opLabel = "+ " + bstr;
+            var exprAS = start + " + " + bstr;
+            topic = "累乗を含む計算";
+            hint = "$" + bstr + " = " + base + " \\times " + base + " = " + sq + "$ を先に計算しよう！";
+            expl = "累乗が先：$" + bstr + " = " + sq + "$。よって $" + start + " + " + sq + " = " + target + "$ です。";
+            prompt = "現在 $" + start + "$ 階。操作 $" + opLabel + "$ のあと何階？ ($" + exprAS + "$)";
+            traps = [start - sq, start + base * 2, -target, target + 1];
+            break;
+          }
+        } else if (mode3 === "sub_sq") {
+          start = rng.randint(-2, 10);
+          var base2 = rng.choice([-3, -2, 2, 3]);
+          var sq2 = base2 * base2;
+          target = start - sq2;
+          if (target >= minF && target <= maxF) {
+            var bstr2 = base2 < 0 ? "(" + base2 + ")^2" : base2 + "^2";
+            opLabel = "- " + bstr2;
+            var exprSS = start + " - " + bstr2;
+            topic = "累乗をひく計算";
+            hint = "まず $" + bstr2 + " = " + sq2 + "$ を計算してから、" + start + " からひこう！";
+            expl = "$" + bstr2 + " = " + sq2 + "$ なので、$" + start + " - " + sq2 + " = " + target + "$ です。";
+            prompt = "現在 $" + start + "$ 階。操作 $" + opLabel + "$ のあと何階？ ($" + exprSS + "$)";
+            traps = [start + sq2, start - base2 * 2, -target, target - 1];
+            break;
+          }
+        } else {
+          var div3 = rng.choice([-3, -2, 2, 3]);
+          var quot3 = rng.choice([-4, -3, -2, -1, 1, 2, 3, 4]);
+          start = div3 * quot3;
+          var c3 = rng.choice([-5, -4, -3, -2, 2, 3, 4, 5]);
+          target = quot3 + c3;
+          if (start >= minF && start <= maxF && target >= minF && target <= maxF) {
+            var sc3 = c3 > 0 ? "+ " + c3 : "- " + Math.abs(c3);
+            opLabel = "÷ " + fmtSignedNum(div3) + " " + sc3;
+            var exprDA = fmtSignedNum(start) + " \\div " + fmtSignedNum(div3) + " " + sc3;
+            topic = "わり算と加減の混合";
+            hint = "わり算を先に計算してから、後ろの数をたしひきしよう！";
+            expl = "わり算が先：$" + fmtSignedNum(start) + " \\div " + fmtSignedNum(div3) + " = " + quot3 + "$。つぎに $" + quot3 + " " + sc3 + " = " + target + "$ です。";
+            prompt = "現在 $" + start + "$ 階。混合操作 $" + opLabel + "$ のあと何階？ ($" + exprDA + "$)";
+            traps = [-target, quot3 - c3, target + 2, target - 2];
+            break;
+          }
+        }
+      }
+    }
+
+    var choices = buildUniqueIntChoices(target, traps, minF, maxF, rng);
+    return {
+      id: uid("elev"),
+      topic: topic,
+      prompt: prompt,
+      hint: hint,
+      explanation: expl,
+      expected: String(target),
+      start_floor: start,
+      operation_label: opLabel,
+      target_floor: target,
+      min_floor: minF,
+      max_floor: maxF,
+      choices: choices
+    };
+  }
+
+  // ==========================================================================
+  // Game 2: balance (バランス天秤マジック)
+  // ==========================================================================
+  function buildBalanceSteps(lx, lc, rx, rc) {
+    var steps = [];
+    var curLx = lx, curLc = lc, curRx = rx, curRc = rc;
+
+    if (curRx !== 0) {
+      var d = -curRx;
+      var lbl = curRx > 0
+        ? "両辺から " + curRx + "x をひく"
+        : "両辺に " + Math.abs(curRx) + "x をたす";
+      var desc = curRx > 0
+        ? "右辺の " + curRx + "x を消すために、左右の皿から " + curRx + "x を取り除きます。"
+        : "右辺の " + curRx + "x を消すために、左右の皿に " + Math.abs(curRx) + "x をのせます。";
+      steps.push({ label: lbl, desc: desc, delta_lx: d, delta_lc: 0, delta_rx: d, delta_rc: 0, divide_by: 1 });
+      curLx += d;
+      curRx += d;
+    }
+
+    if (curLc !== 0) {
+      var d2 = -curLc;
+      var lbl2 = curLc > 0
+        ? "両辺から " + curLc + " をひく"
+        : "両辺に " + Math.abs(curLc) + " をたす";
+      var desc2 = curLc > 0
+        ? "左辺の +" + curLc + " を消すために、左右の皿から " + curLc + " を引きます。"
+        : "左辺の " + curLc + " を消すために、左右の皿に " + Math.abs(curLc) + " を足します。";
+      steps.push({ label: lbl2, desc: desc2, delta_lx: 0, delta_lc: d2, delta_rx: 0, delta_rc: d2, divide_by: 1 });
+      curLc += d2;
+      curRc += d2;
+    }
+
+    if (curLx !== 1) {
+      var div = curLx;
+      steps.push({
+        label: "両辺を " + div + " でわる",
+        desc: "左辺を x 1個分にするために、左右の皿を " + div + " でわります。",
+        delta_lx: 0, delta_lc: 0, delta_rx: 0, delta_rc: 0, divide_by: div
+      });
+      curLx = Math.trunc(curLx / div) || 0;
+      curRc = Math.trunc(curRc / div) || 0;
+    }
+
+    return steps;
+  }
+
+  function genBalance(level, rng) {
+    var sol, lx, lc, rx, rc, topic, hint;
+    var nzRange = function (lo, hi) {
+      var arr = [];
+      for (var v = lo; v <= hi; v++) if (v !== 0) arr.push(v);
+      return arr;
+    };
+
+    if (level === 0) {
+      var kind = rng.choice(["add", "sub", "mul"]);
+      if (kind === "add") {
+        sol = rng.randint(1, 10);
+        lx = 1; rx = 0;
+        lc = rng.randint(1, 9);
+        rc = sol + lc;
+        topic = "1ステップ方程式（たし算）";
+        hint = "左の皿の +" + lc + " を消すために、両辺から " + lc + " をひこう！";
+      } else if (kind === "sub") {
+        sol = rng.randint(2, 12);
+        lx = 1; rx = 0;
+        lc = -rng.randint(1, Math.min(8, sol - 1));
+        rc = sol + lc;
+        topic = "1ステップ方程式（ひき算）";
+        hint = "左の皿の " + lc + " を消すために、両辺に " + Math.abs(lc) + " をたそう！";
+      } else {
+        sol = rng.randint(1, 9);
+        lx = rng.randint(2, 5);
+        rx = 0; lc = 0;
+        rc = lx * sol;
+        topic = "1ステップ方程式（かけ算）";
+        hint = "x が " + lx + " 個あるので、両辺を " + lx + " でわろう！";
+      }
+    } else if (level === 1) {
+      sol = rng.choice(nzRange(-6, 9));
+      lx = rng.randint(2, 5);
+      rx = 0;
+      lc = rng.choice(nzRange(-9, 9));
+      rc = lx * sol + lc;
+      topic = "一次方程式（移項とわり算）";
+      hint = lc > 0
+        ? "まず両辺から " + lc + " をひいて、そのあと " + lx + " でわろう！"
+        : "まず両辺に " + Math.abs(lc) + " をたして、そのあと " + lx + " でわろう！";
+    } else if (level === 2) {
+      sol = rng.choice(nzRange(-7, 8));
+      var diff2 = rng.randint(2, 5);
+      rx = rng.choice([-2, -1, 1, 2, 3]);
+      lx = rx + diff2;
+      lc = rng.choice(nzRange(-9, 9));
+      rc = (lx - rx) * sol + lc;
+      topic = "両辺に文字がある方程式";
+      hint = "x の項は左の皿へ、数字だけの項は右の皿へ集めよう！";
+    } else {
+      sol = rng.choice(nzRange(-9, 9));
+      if (rng.random() < 0.5) {
+        var diffNeg = -rng.randint(2, 5);
+        rx = rng.randint(3, 7);
+        lx = rx + diffNeg;
+        if (lx === 0) {
+          lx = 1;
+          rx = lx - diffNeg;
+        }
+      } else {
+        var diffPos = rng.randint(3, 6);
+        rx = rng.choice([-4, -3, -2, 2, 3]);
+        lx = rx + diffPos;
+      }
+      lc = rng.choice(nzRange(-12, 12));
+      rc = (lx - rx) * sol + lc;
+      topic = "入試基礎・一次方程式";
+      hint = "移項の符号チェンジと、最後の負の数のわり算に気をつけよう！";
+    }
+
+    var eqDisp = "$" + fmtLinearSide(lx, lc) + " = " + fmtLinearSide(rx, rc) + "$";
+    var stepOps = buildBalanceSteps(lx, lc, rx, rc);
+
+    var explParts = ["元の式：" + eqDisp];
+    var curLx = lx, curLc = lc, curRx = rx, curRc = rc;
+    for (var i = 0; i < stepOps.length; i++) {
+      var st = stepOps[i];
+      if (st.divide_by !== 1) {
+        curLx = Math.trunc(curLx / st.divide_by) || 0;
+        curLc = Math.trunc(curLc / st.divide_by) || 0;
+        curRx = Math.trunc(curRx / st.divide_by) || 0;
+        curRc = Math.trunc(curRc / st.divide_by) || 0;
+      } else {
+        curLx += st.delta_lx;
+        curLc += st.delta_lc;
+        curRx += st.delta_rx;
+        curRc += st.delta_rc;
+      }
+      explParts.push("→ " + st.label + "：$" + fmtLinearSide(curLx, curLc) + " = " + fmtLinearSide(curRx, curRc) + "$");
+    }
+
+    var traps = [-sol, sol + 1, sol - 1, sol + 2, sol - 2];
+    var choices = buildUniqueIntChoices(sol, traps, -20, 20, rng);
+
+    return {
+      id: uid("bal"),
+      topic: topic,
+      prompt: "天秤をつり合わせたまま方程式 " + eqDisp + " を解こう！",
+      hint: hint,
+      explanation: explParts.join(" "),
+      expected: "$x = " + sol + "$",
+      equation_display: eqDisp,
+      left_x: lx,
+      left_c: lc,
+      right_x: rx,
+      right_c: rc,
+      solution: sol,
+      step_ops: stepOps,
+      choices: choices
+    };
+  }
+
+  // ==========================================================================
+  // Game 3: graph_shooter (グラフ・レーザーシューター)
+  // ==========================================================================
+  function curveLatticePoints(funcType, a, b) {
+    var fa = Frac.from(a);
+    var fb = Frac.from(b);
+    var pts = [];
+    for (var x = -6; x <= 6; x++) {
+      var yFr = funcType === "quadratic"
+        ? fa.mul(x * x)
+        : fa.mul(x).add(fb);
+      if (yFr.d === 1 && yFr.n >= -6 && yFr.n <= 6) {
+        pts.push([x, yFr.n]);
+      }
+    }
+    return pts;
+  }
+
+  function genGraphShooter(level, rng) {
+    var funcType, aOptions, bOptions, targetA, targetB, topic, hint;
+
+    if (level === 0) {
+      funcType = "proportion";
+      aOptions = [1, 2, 3];
+      bOptions = [0];
+      targetA = rng.choice(aOptions);
+      targetB = 0;
+      topic = "比例のグラフ（正の傾き）";
+      hint = "原点 (0, 0) から右に1すすんで上にいくつ上がるか数えよう！";
+    } else if (level === 1) {
+      funcType = "proportion";
+      aOptions = [-3, -2, -1, -0.5, 0.5, 1, 2, 3];
+      bOptions = [0];
+      targetA = rng.choice(aOptions);
+      targetB = 0;
+      topic = "比例のグラフ（負・分数あり）";
+      hint = "右上がりなら a > 0、右下がりなら a < 0！ターゲットの y÷x で一発だよ！";
+    } else if (level === 2) {
+      funcType = "linear";
+      aOptions = [-2, -1, -0.5, 0.5, 1, 2, 3];
+      bOptions = [-4, -3, -2, -1, 0, 1, 2, 3, 4];
+      var nzB2 = bOptions.filter(function (v) { return v !== 0; });
+      for (var t2 = 0; t2 < 100; t2++) {
+        targetA = rng.choice(aOptions);
+        targetB = rng.choice(nzB2);
+        if (curveLatticePoints(funcType, targetA, targetB).length >= 3) break;
+      }
+      topic = "一次関数 y = ax + b";
+      hint = "まず y 軸と交わる高さ（切片 b）を合わせてから、傾き a を調整しよう！";
+    } else {
+      if (rng.random() < 0.65) {
+        funcType = "quadratic";
+        aOptions = [-2, -1, -0.5, 0.5, 1, 2];
+        bOptions = [0];
+        targetA = rng.choice(aOptions);
+        targetB = 0;
+        topic = "放物線 y = ax²";
+        hint = "上に開くU字なら a > 0、下に開くなら a < 0！通る点 (x, y) で a = y ÷ x² を計算しよう！";
+      } else {
+        funcType = "linear";
+        aOptions = [-3, -2, -1, -0.5, 0.5, 1, 2, 3];
+        bOptions = [-5, -4, -3, -2, -1, 0, 1, 2, 3, 4, 5];
+        var nzB3 = bOptions.filter(function (v) { return v !== 0; });
+        for (var t3 = 0; t3 < 100; t3++) {
+          targetA = rng.choice(aOptions);
+          targetB = rng.choice(nzB3);
+          if (curveLatticePoints(funcType, targetA, targetB).length >= 3) break;
+        }
+        topic = "入試基礎・一次関数レーザー";
+        hint = "2点の座標から『yの増加量 ÷ xの増加量』で傾き a を求め、切片 b を合わせよう！";
+      }
+    }
+
+    var allPts = curveLatticePoints(funcType, targetA, targetB);
+    var nonzeroPts = allPts.filter(function (p) { return p[0] !== 0; });
+    var hasPoint = function (list, x, y) {
+      return list.some(function (p) { return p[0] === x && p[1] === y; });
+    };
+    var sortByX = function (list) {
+      return list.slice().sort(function (u, v) { return u[0] - v[0]; });
+    };
+
+    var targets;
+    if (funcType === "quadratic") {
+      if (nonzeroPts.length >= 3) {
+        var posX = nonzeroPts.filter(function (p) { return p[0] > 0; });
+        var negX = nonzeroPts.filter(function (p) { return p[0] < 0; });
+        targets = sortByX([rng.choice(negX), [0, 0], rng.choice(posX)]);
+      } else {
+        targets = sortByX(allPts).slice(0, 3);
+      }
+    } else if (funcType === "proportion") {
+      if (nonzeroPts.length >= 3) {
+        targets = sortByX(rng.sample(nonzeroPts, 3));
+      } else if (nonzeroPts.length === 2) {
+        var listP = nonzeroPts.slice();
+        if (hasPoint(allPts, 0, 0)) listP.push([0, 0]);
+        targets = sortByX(listP);
+      } else {
+        targets = sortByX(allPts);
+      }
+    } else {
+      if (level === 2 && hasPoint(allPts, 0, targetB) && nonzeroPts.length >= 2) {
+        var picked = rng.sample(nonzeroPts, 2);
+        picked.push([0, targetB]);
+        targets = sortByX(picked);
+      } else {
+        var k = Math.min(3, allPts.length);
+        targets = sortByX(rng.sample(allPts, k));
+      }
+    }
+
+    var eqDisp = fmtGraphEquation(funcType, targetA, targetB);
+    var ptsStr = targets.map(function (p) { return "$(" + p[0] + ", " + p[1] + ")$"; }).join("、");
+    var prompt = "ターゲット " + ptsStr + " をすべて撃ち抜くグラフの式に照準を合わせよう！";
+
+    var samplePt = targets.find(function (p) { return p[0] !== 0; }) || targets[0];
+    var expl;
+    if (funcType === "quadratic") {
+      expl = "点 $(" + samplePt[0] + ", " + samplePt[1] + ")$ を $y = ax^2$ に代入すると $" +
+        samplePt[1] + " = a \\times (" + samplePt[0] + ")^2 = " + (samplePt[0] * samplePt[0]) + "a$ より $a = " +
+        fmtFracRaw(targetA) + "$。よって " + eqDisp + " です。";
+    } else if (funcType === "proportion") {
+      expl = "比例 $y = ax$ に $(" + samplePt[0] + ", " + samplePt[1] + ")$ を代入すると $a = " +
+        samplePt[1] + " \\div " + fmtSignedNum(samplePt[0]) + " = " + fmtFracRaw(targetA) + "$。よって " + eqDisp + " です。";
+    } else {
+      expl = "傾き $a = " + fmtFracRaw(targetA) + "$、切片 $b = " + targetB + "$ を合わせると " +
+        eqDisp + " になり、すべてのターゲット " + ptsStr + " を貫きます！";
+    }
+
+    return {
+      id: uid("grf"),
+      topic: topic,
+      prompt: prompt,
+      hint: hint,
+      explanation: expl,
+      expected: eqDisp,
+      func_type: funcType,
+      target_a: targetA,
+      target_b: targetB,
+      targets: targets,
+      equation_display: eqDisp,
+      a_options: aOptions.slice().sort(function (u, v) { return u - v; }),
+      b_options: bOptions.slice().sort(function (u, v) { return u - v; })
+    };
+  }
+
+  // ==========================================================================
+  // Game 4: algebra_drop (どうるいこう・ブロック合体＆因数分解)
+  // ==========================================================================
+  function fmtTermBlock(group, coef, isFirst) {
+    var sign = (isFirst && coef > 0) ? "" : (coef > 0 ? "+" : "-");
+    var ac = Math.abs(coef);
+    if (group === "const") return sign + ac;
+    if (ac === 1) return sign + group;
+    return sign + ac + group;
+  }
+
+  function genAlgebraDrop(level, rng) {
+    if (level < 3) {
+      var termsRaw = [];
+      var rx = 0, ry = 0, rc = 0, topic = "", hint = "";
+      var nz = [-6, -5, -4, -3, -2, -1, 1, 2, 3, 4, 5, 6];
+
+      for (var tries = 0; tries < 100; tries++) {
+        if (level === 0) {
+          var c1 = rng.randint(1, 6);
+          var c2 = rng.randint(1, 6);
+          var k1 = rng.randint(1, 8);
+          termsRaw = [["x", c1], ["const", k1], ["x", c2]];
+          if (rng.random() < 0.45) {
+            var k2 = rng.randint(1, 6);
+            termsRaw = [["x", c1], ["const", k1], ["const", k2]];
+          }
+          topic = "同類項の合体（基礎）";
+          hint = "x のブロックは x レーン、数字だけのブロックは数字レーンに仕分けよう！";
+        } else if (level === 1) {
+          termsRaw = [
+            ["x", rng.choice(nz)],
+            ["const", rng.choice(nz)],
+            ["x", rng.choice(nz)],
+            ["const", rng.choice(nz)]
+          ];
+          topic = "正負つき同類項の合体";
+          hint = "符号（＋や－）ごとレーンに入れて足し合わせよう！";
+        } else {
+          if (rng.random() < 0.65) {
+            termsRaw = [
+              ["x", rng.choice(nz)],
+              ["y", rng.choice(nz)],
+              ["x", rng.choice(nz)],
+              ["y", rng.choice(nz)]
+            ];
+          } else {
+            termsRaw = [
+              ["x", rng.choice(nz)],
+              ["y", rng.choice(nz)],
+              ["x", rng.choice(nz)],
+              ["const", rng.choice(nz)]
+            ];
+          }
+          topic = "多項式の加法・減法（xとy）";
+          hint = "x、y、数字の3つのレーンにきっちり仕分けよう！";
+        }
+
+        rng.shuffle(termsRaw);
+        rx = 0; ry = 0; rc = 0;
+        for (var i = 0; i < termsRaw.length; i++) {
+          if (termsRaw[i][0] === "x") rx += termsRaw[i][1];
+          else if (termsRaw[i][0] === "y") ry += termsRaw[i][1];
+          else rc += termsRaw[i][1];
+        }
+        if (rx !== 0 || ry !== 0 || rc !== 0) break;
+      }
+
+      var terms = termsRaw.map(function (pair, idx) {
+        return { text: fmtTermBlock(pair[0], pair[1], idx === 0), group: pair[0], coef: pair[1] };
+      });
+      var exprDisplay = terms.map(function (t, idx) {
+        if (idx === 0) return t.text;
+        return t.text[0] === "+" ? "+ " + t.text.slice(1) : "- " + t.text.slice(1);
+      }).join(" ");
+
+      var expected = fmtPolyXyc(rx, ry, rc);
+      var distractors = [
+        fmtPolyXyc(rx + 2, ry, rc),
+        fmtPolyXyc(rx - 2, ry, rc),
+        fmtPolyXyc(-rx, ry, rc),
+        fmtPolyXyc(rx, ry !== 0 ? ry + 2 : 0, rc !== 0 ? rc - 2 : 2),
+        fmtPolyXyc(rx + 1, ry !== 0 ? ry - 1 : 0, rc + 1),
+        fmtPolyXyc(rx + rc, ry, 0)
+      ];
+      var built = buildUniqueStrChoices(expected, distractors, rng, function (k) {
+        return fmtPolyXyc(rx + k, ry, rc + k);
+      });
+
+      var stepLines = [];
+      if (termsRaw.some(function (p) { return p[0] === "x"; })) stepLines.push("$x$ の項：係数合計 $= " + rx + "$");
+      if (termsRaw.some(function (p) { return p[0] === "y"; })) stepLines.push("$y$ の項：係数合計 $= " + ry + "$");
+      if (termsRaw.some(function (p) { return p[0] === "const"; })) stepLines.push("数字の項：合計 $= " + rc + "$");
+
+      return {
+        id: uid("alg"),
+        submode: "combine",
+        topic: topic,
+        prompt: "同じ種類のブロックを合体しよう：$" + exprDisplay + "$",
+        hint: hint,
+        explanation: "同類項ごとにまとめると、" + stepLines.join("、") + "。よって " + expected + " です。",
+        expected: expected,
+        terms: terms,
+        result_x: rx,
+        result_y: ry,
+        result_const: rc,
+        choices: built.choices
+      };
+    }
+
+    // Level 3: factor (因数分解ペア探し)
+    var poolRoots = [];
+    for (var r = -8; r <= 8; r++) if (r !== 0) poolRoots.push(r);
+    var sampled = rng.sample(poolRoots, 2).sort(function (a, b) { return a - b; });
+    var rootP = sampled[0];
+    var rootQ = sampled[1];
+    var sumB = rootP + rootQ;
+    var prodC = rootP * rootQ;
+    var polyDisp = "$" + fmtQuadraticMonicRaw(sumB, prodC) + "$";
+    var expectedF = fmtFactorPair(rootP, rootQ);
+
+    var poolSet = new Set([rootP, rootQ]);
+    var cands = [-rootP, -rootQ, sumB, rootP + 1, rootQ - 1, rootP - 1, rootQ + 1];
+    var ac = Math.abs(prodC);
+    for (var d = 1; d <= Math.min(ac, 12); d++) {
+      if (ac % d === 0) {
+        cands.push(d);
+        cands.push(-d);
+      }
+    }
+    rng.shuffle(cands);
+    for (var ci = 0; ci < cands.length; ci++) {
+      var v = cands[ci];
+      if (v >= -12 && v <= 12 && v !== 0 && !poolSet.has(v)) {
+        poolSet.add(v);
+      }
+      if (poolSet.size >= 7) break;
+    }
+    while (poolSet.size < 6) {
+      poolSet.add(rng.choice(poolRoots));
+    }
+    var numberPool = Array.from(poolSet).sort(function (a, b) { return a - b; });
+
+    var distF = [
+      fmtFactorPair(-rootP, -rootQ),
+      fmtFactorPair(rootP, -rootQ),
+      fmtFactorPair(-rootP, rootQ),
+      fmtFactorPair(rootP + 1, rootQ - 1),
+      fmtFactorPair(rootP - 1, rootQ + 1)
+    ];
+    var builtF = buildUniqueStrChoices(expectedF, distF, rng, function (k) {
+      return fmtFactorPair(rootP + k, rootQ);
+    });
+
+    return {
+      id: uid("alg"),
+      submode: "factor",
+      topic: "因数分解（ペア探し）",
+      prompt: polyDisp + " を因数分解する2つの数を選ぼう！",
+      hint: "『たして " + sumB + "、かけて " + prodC + "』になる2つの数のペアを探そう！",
+      explanation: "たして $" + sumB + "$、かけて $" + prodC + "$ になる2つの数は $" + rootP + "$ と $" + rootQ + "$ です（$" +
+        rootP + " + " + fmtSignedNum(rootQ) + " = " + sumB + "$、$" + rootP + " \\times " + fmtSignedNum(rootQ) + " = " + prodC + "$）。よって " + expectedF + "！",
+      expected: expectedF,
+      poly_display: polyDisp,
+      sum_b: sumB,
+      prod_c: prodC,
+      root_p: rootP,
+      root_q: rootQ,
+      number_pool: numberPool,
+      choices: builtF.choices
+    };
+  }
+
+  // ==========================================================================
+  // Game 5: geometry_bridge (かくど＆ピタゴラス・ブリッジ)
+  // ==========================================================================
+  function genGeoTriangle(level, rng) {
+    if (level <= 1) {
+      var a = rng.randrange(30, 95, 5);
+      var b = rng.randrange(25, 145 - a, 5);
+      var ans = 180 - a - b;
+      var expected = "$" + ans + "^\\circ$";
+      var traps = ["$" + (180 - ans) + "^\\circ$", "$" + (a + b) + "^\\circ$", "$" + (ans + 10) + "^\\circ$", "$" + Math.max(10, ans - 10) + "^\\circ$"];
+      var built = buildUniqueStrChoices(expected, traps, rng, function (k) { return "$" + (ans + k * 5) + "^\\circ$"; });
+      return {
+        id: uid("geo"),
+        diagram_type: "triangle_angle",
+        diagram_params: { a: a, b: b, ask: "c", kind: "interior" },
+        topic: "三角形の内角の和",
+        prompt: "三角形の2つの角が $" + a + "^\\circ$ と $" + b + "^\\circ$ のとき、残りの角 $x$ は何度？",
+        hint: "三角形の3つの角をたすと必ず 180° になるよ！",
+        explanation: "三角形の内角の和は $180^\\circ$ なので、$x = 180^\\circ - (" + a + "^\\circ + " + b + "^\\circ) = 180^\\circ - " + (a + b) + "^\\circ = " + ans + "^\\circ$ です。",
+        expected: expected,
+        choices: built.choices,
+        answer_index: built.answerIndex
+      };
+    }
+    var a2 = rng.randrange(35, 85, 5);
+    var b2 = rng.randrange(30, 80, 5);
+    var ans2 = a2 + b2;
+    var expected2 = "$" + ans2 + "^\\circ$";
+    var traps2 = ["$" + (180 - ans2) + "^\\circ$", "$" + (Math.abs(a2 - b2) + 20) + "^\\circ$", "$" + (ans2 + 15) + "^\\circ$", "$" + (ans2 - 10) + "^\\circ$"];
+    var built2 = buildUniqueStrChoices(expected2, traps2, rng, function (k) { return "$" + (ans2 + k * 5) + "^\\circ$"; });
+    return {
+      id: uid("geo"),
+      diagram_type: "triangle_angle",
+      diagram_params: { a: a2, b: b2, ask: "exterior", kind: "exterior" },
+      topic: "三角形の外角の定理",
+      prompt: "三角形の内角が $" + a2 + "^\\circ$ と $" + b2 + "^\\circ$ のとき、となりにない外角 $x$ は何度？",
+      hint: "三角形の1つの外角は『となりにない2つの内角の和』だよ！",
+      explanation: "外角の定理より、$x = " + a2 + "^\\circ + " + b2 + "^\\circ = " + ans2 + "^\\circ$ です。",
+      expected: expected2,
+      choices: built2.choices,
+      answer_index: built2.answerIndex
+    };
+  }
+
+  function genGeoParallel(level, rng) {
+    var known = rng.randrange(35, 145, 5);
+    if (known === 90) known = 65;
+    var rel;
+    if (level === 0) rel = rng.choice(["corresponding", "supplementary"]);
+    else if (level === 1) rel = rng.choice(["corresponding", "alternate"]);
+    else rel = rng.choice(["alternate", "co_interior", "corresponding"]);
+
+    var ans, prompt, hint, expl, traps;
+    if (rel === "corresponding" || rel === "alternate") {
+      ans = known;
+      var relJp = rel === "corresponding" ? "同位角" : "錯角";
+      prompt = "平行な2直線 $\\ell \\parallel m$ で、$" + known + "^\\circ$ の" + relJp + "にあたる角 $x$ は何度？";
+      hint = "平行線では「" + relJp + "」はぴったり同じ大きさになるよ！";
+      expl = "$\\ell \\parallel m$ より" + relJp + "は等しいので、$x = " + known + "^\\circ$ です。";
+      traps = ["$" + (180 - known) + "^\\circ$", "$" + (known + 15) + "^\\circ$", "$" + Math.max(10, known - 15) + "^\\circ$", "$90^\\circ$"];
+    } else if (rel === "co_interior") {
+      ans = 180 - known;
+      prompt = "平行な2直線 $\\ell \\parallel m$ の内側で同じ側にある角（同側内角）が $" + known + "^\\circ$ のとき、もう一方の角 $x$ は何度？";
+      hint = "平行線の同側内角は、2つたすと一直線の 180° になるよ！";
+      expl = "同位角を使うと一直線 $180^\\circ$ になるため、$x = 180^\\circ - " + known + "^\\circ = " + ans + "^\\circ$ です。";
+      traps = ["$" + known + "^\\circ$", "$" + (ans + 10) + "^\\circ$", "$" + Math.max(10, ans - 10) + "^\\circ$", "$90^\\circ$"];
+    } else {
+      ans = 180 - known;
+      prompt = "一直線にならぶ2つの角の一方が $" + known + "^\\circ$ のとき、となりの角 $x$ は何度？";
+      hint = "まっすぐな一直線の角度は 180° だよ！";
+      expl = "一直線は $180^\\circ$ なので、$x = 180^\\circ - " + known + "^\\circ = " + ans + "^\\circ$ です。";
+      traps = ["$" + known + "^\\circ$", "$" + (ans + 10) + "^\\circ$", "$" + Math.max(10, ans - 10) + "^\\circ$", "$90^\\circ$"];
+    }
+
+    var expected = "$" + ans + "^\\circ$";
+    var built = buildUniqueStrChoices(expected, traps, rng, function (k) { return "$" + (ans + k * 5) + "^\\circ$"; });
+    return {
+      id: uid("geo"),
+      diagram_type: "parallel_angles",
+      diagram_params: { known_angle: known, rel: rel },
+      topic: "平行線と角",
+      prompt: prompt,
+      hint: hint,
+      explanation: expl,
+      expected: expected,
+      choices: built.choices,
+      answer_index: built.answerIndex
+    };
+  }
+
+  function genGeoSector(level, rng) {
+    var configs;
+    if (level === 0) configs = [[4, 180], [6, 180], [4, 90], [8, 90], [6, 90]];
+    else if (level === 1) configs = [[3, 120], [6, 60], [6, 120], [4, 90], [6, 180], [9, 120]];
+    else configs = [[6, 120], [8, 45], [8, 135], [6, 240], [9, 80], [12, 60], [4, 270]];
+
+    var pair = rng.choice(configs);
+    var r = pair[0], deg = pair[1];
+    var ratio = new Frac(deg, 360);
+    var ask = rng.choice(["arc", "area"]);
+    var val, expected, prompt, hint, expl, traps;
+
+    if (ask === "arc") {
+      val = new Frac(2 * r, 1).mul(ratio);
+      expected = fmtPiTerm(val);
+      prompt = "半径 $" + r + "$、中心角 $" + deg + "^\\circ$ のおうぎ形の「弧の長さ」は？";
+      hint = "円周 $2\\pi r = " + (2 * r) + "\\pi$ に、割合 $\\frac{" + deg + "}{360} = " + fmtFracRaw(ratio) + "$ をかけよう！";
+      expl = "弧の長さ $= 2\\pi \\times " + r + " \\times \\frac{" + deg + "}{360} = " + (2 * r) + "\\pi \\times " + fmtFracRaw(ratio) + " = " + expected.slice(1, -1) + "$ です。";
+      traps = [
+        fmtPiTerm(new Frac(r * r, 1).mul(ratio)),
+        fmtPiTerm(val.mul(2)),
+        fmtPiTerm(val.add(1)),
+        fmtPiTerm(val.add(2))
+      ];
+    } else {
+      val = new Frac(r * r, 1).mul(ratio);
+      expected = fmtPiTerm(val);
+      prompt = "半径 $" + r + "$、中心角 $" + deg + "^\\circ$ のおうぎ形の「面積」は？";
+      hint = "円の面積 $\\pi r^2 = " + (r * r) + "\\pi$ に、割合 $\\frac{" + deg + "}{360} = " + fmtFracRaw(ratio) + "$ をかけよう！";
+      expl = "面積 $= \\pi \\times " + r + "^2 \\times \\frac{" + deg + "}{360} = " + (r * r) + "\\pi \\times " + fmtFracRaw(ratio) + " = " + expected.slice(1, -1) + "$ です。";
+      traps = [
+        fmtPiTerm(new Frac(2 * r, 1).mul(ratio)),
+        fmtPiTerm(val.mul(2)),
+        fmtPiTerm(val.add(2)),
+        fmtPiTerm(val.add(3))
+      ];
+    }
+
+    var built = buildUniqueStrChoices(expected, traps, rng, function (k) { return fmtPiTerm(val.add(k)); });
+    return {
+      id: uid("geo"),
+      diagram_type: "sector_arc",
+      diagram_params: { radius: r, central: deg, ask: ask },
+      topic: "おうぎ形の弧と面積",
+      prompt: prompt,
+      hint: hint,
+      explanation: expl,
+      expected: expected,
+      choices: built.choices,
+      answer_index: built.answerIndex
+    };
+  }
+
+  function genGeoPolygon(level, rng) {
+    var names = { 5: "五角形", 6: "六角形", 7: "七角形", 8: "八角形", 9: "九角形", 10: "十角形", 12: "十二角形" };
+    var n, ans, expected, prompt, hint, expl, traps, ask;
+
+    if (level <= 2 && rng.random() < 0.65) {
+      n = rng.choice([5, 6, 7, 8, 9, 10]);
+      ans = 180 * (n - 2);
+      expected = "$" + ans + "^\\circ$";
+      prompt = names[n] + "（$" + n + "$ 角形）の内角の和は何度？";
+      hint = "公式 $180^\\circ \\times (n - 2)$ に $n = " + n + "$ を入れよう！";
+      expl = "$" + n + "$ 角形は三角形が $" + (n - 2) + "$ 個できるので、$180^\\circ \\times (" + n + " - 2) = " + ans + "^\\circ$ です。";
+      traps = ["$" + (180 * n) + "^\\circ$", "$" + (180 * (n - 1)) + "^\\circ$", "$" + (180 * (n - 3)) + "^\\circ$", "$360^\\circ$"];
+      ask = "sum";
+    } else {
+      n = rng.choice([5, 6, 8, 9, 10, 12]);
+      var ext = Math.trunc(360 / n);
+      if (rng.random() < 0.5) {
+        ans = ext;
+        ask = "regular_exterior";
+        prompt = "正" + names[n] + "の「1つの外角」の大きさは何度？";
+        hint = "どんな多角形も外角の和は 360°！それを辺の数でわろう！";
+        expl = "外角の和は常に $360^\\circ$ なので、$360^\\circ \\div " + n + " = " + ans + "^\\circ$ です。";
+        traps = ["$" + (180 - ext) + "^\\circ$", "$" + (ext + 10) + "^\\circ$", "$" + Math.max(10, ext - 10) + "^\\circ$", "$" + (ext * 2) + "^\\circ$"];
+      } else {
+        ans = 180 - ext;
+        ask = "regular_interior";
+        prompt = "正" + names[n] + "の「1つの内角」の大きさは何度？";
+        hint = "まず1つの外角 $360^\\circ \\div " + n + "$ を求めて、$180^\\circ$ からひくと早いよ！";
+        expl = "1つの外角は $360^\\circ \\div " + n + " = " + ext + "^\\circ$。よって1つの内角は $180^\\circ - " + ext + "^\\circ = " + ans + "^\\circ$ です。";
+        traps = ["$" + ext + "^\\circ$", "$" + (ans + 12) + "^\\circ$", "$" + (ans - 12) + "^\\circ$", "$" + (180 * (n - 2)) + "^\\circ$"];
+      }
+      expected = "$" + ans + "^\\circ$";
+    }
+
+    var built = buildUniqueStrChoices(expected, traps, rng, function (k) { return "$" + (ans + k * 10) + "^\\circ$"; });
+    return {
+      id: uid("geo"),
+      diagram_type: "polygon_sum",
+      diagram_params: { sides: n, ask: ask },
+      topic: "多角形の角",
+      prompt: prompt,
+      hint: hint,
+      explanation: expl,
+      expected: expected,
+      choices: built.choices,
+      answer_index: built.answerIndex
+    };
+  }
+
+  function genGeoInscribed(rng) {
+    var kind = rng.choice(["inscribed", "central", "semicircle"]);
+    var ans, params, topic, prompt, hint, expl, traps;
+
+    if (kind === "inscribed") {
+      var inscribed = rng.randrange(20, 76, 5);
+      var central = inscribed * 2;
+      ans = inscribed;
+      params = { central: central, inscribed: inscribed, ask: "inscribed" };
+      topic = "円周角の定理";
+      prompt = "同じ弧に対する中心角が $" + central + "^\\circ$ のとき、円周角 $x$ は何度？";
+      hint = "円周角は、中心角のちょうど半分だよ！";
+      expl = "円周角の定理より、$x = " + central + "^\\circ \\div 2 = " + ans + "^\\circ$ です。";
+      traps = ["$" + central + "^\\circ$", "$" + (180 - central) + "^\\circ$", "$" + (ans + 10) + "^\\circ$", "$" + Math.max(10, ans - 10) + "^\\circ$"];
+    } else if (kind === "central") {
+      var ins2 = rng.randrange(25, 71, 5);
+      var cen2 = ins2 * 2;
+      ans = cen2;
+      params = { central: cen2, inscribed: ins2, ask: "central" };
+      topic = "円周角の定理";
+      prompt = "同じ弧に対する円周角が $" + ins2 + "^\\circ$ のとき、中心角 $x$ は何度？";
+      hint = "中心角は、円周角のちょうど2倍だよ！";
+      expl = "円周角の定理より、中心角 $x = " + ins2 + "^\\circ \\times 2 = " + ans + "^\\circ$ です。";
+      traps = ["$" + ins2 + "^\\circ$", "$" + (180 - ins2) + "^\\circ$", "$" + (ans + 10) + "^\\circ$", "$" + (ans - 10) + "^\\circ$"];
+    } else {
+      var other = rng.randrange(25, 66, 5);
+      ans = 90 - other;
+      params = { central: 180, inscribed: 90, other_angle: other, ask: "semicircle" };
+      topic = "円周角の定理（半円）";
+      prompt = "円の直径を1辺とする三角形で、1つの角が $" + other + "^\\circ$ のとき、もう1つの鋭角 $x$ は何度？";
+      hint = "直径に対する円周角は必ず 90°！残りの2つの角の和は 90° だよ！";
+      expl = "半円の弧に対する円周角は $90^\\circ$ なので、$x = 180^\\circ - 90^\\circ - " + other + "^\\circ = " + ans + "^\\circ$ です。";
+      traps = ["$" + other + "^\\circ$", "$90^\\circ$", "$" + (180 - other) + "^\\circ$", "$" + (ans + 10) + "^\\circ$"];
+    }
+
+    var expected = "$" + ans + "^\\circ$";
+    var built = buildUniqueStrChoices(expected, traps, rng, function (k) { return "$" + (ans + k * 5) + "^\\circ$"; });
+    return {
+      id: uid("geo"),
+      diagram_type: "inscribed_angle",
+      diagram_params: params,
+      topic: topic,
+      prompt: prompt,
+      hint: hint,
+      explanation: expl,
+      expected: expected,
+      choices: built.choices,
+      answer_index: built.answerIndex
+    };
+  }
+
+  function genGeoPythagoras(rng) {
+    var expected, params, prompt, hint, expl, traps, built;
+    if (rng.random() < 0.65) {
+      var triple = rng.choice([[3, 4, 5], [6, 8, 10], [5, 12, 13], [8, 15, 17], [9, 12, 15], [7, 24, 25]]);
+      var a = triple[0], b = triple[1], c = triple[2];
+      var ask = rng.choice(["c", "a", "b"]);
+      if (ask === "c") {
+        expected = "$" + c + "$";
+        params = { a: a, b: b, ask: "c" };
+        prompt = "直角をはさむ2辺が $" + a + "$ と $" + b + "$ の直角三角形で、斜辺 $c$ の長さは？";
+        hint = "三平方の定理 $c^2 = " + a + "^2 + " + b + "^2$ を使おう！";
+        expl = "$c^2 = " + a + "^2 + " + b + "^2 = " + (a * a) + " + " + (b * b) + " = " + (c * c) + "$。$c > 0$ より $c = " + c + "$ です。";
+        traps = ["$" + (a + b) + "$", "$" + (c + 1) + "$", "$" + (c - 1) + "$", "$" + (c + 2) + "$"];
+      } else if (ask === "a") {
+        expected = "$" + a + "$";
+        params = { b: b, c: c, ask: "a" };
+        prompt = "斜辺が $" + c + "$、もう1辺が $" + b + "$ の直角三角形で、残りの辺 $a$ の長さは？";
+        hint = "斜辺の2乗からひき算！$a^2 = " + c + "^2 - " + b + "^2$ だよ！";
+        expl = "$a^2 = " + c + "^2 - " + b + "^2 = " + (c * c) + " - " + (b * b) + " = " + (a * a) + "$。$a > 0$ より $a = " + a + "$ です。";
+        traps = ["$" + (c - b) + "$", "$" + (a + 1) + "$", "$" + Math.max(1, a - 1) + "$", "$" + (a + 2) + "$"];
+      } else {
+        expected = "$" + b + "$";
+        params = { a: a, c: c, ask: "b" };
+        prompt = "斜辺が $" + c + "$、もう1辺が $" + a + "$ の直角三角形で、残りの辺 $b$ の長さは？";
+        hint = "斜辺の2乗からひき算！$b^2 = " + c + "^2 - " + a + "^2$ だよ！";
+        expl = "$b^2 = " + c + "^2 - " + a + "^2 = " + (c * c) + " - " + (a * a) + " = " + (b * b) + "$。$b > 0$ より $b = " + b + "$ です。";
+        traps = ["$" + (c - a) + "$", "$" + (b + 1) + "$", "$" + Math.max(1, b - 1) + "$", "$" + (b + 2) + "$"];
+      }
+      built = buildUniqueStrChoices(expected, traps, rng, function (k) { return "$" + (c + k + 2) + "$"; });
+    } else {
+      var pair = rng.choice([[1, 1], [2, 2], [3, 3], [4, 4], [1, 2], [2, 4], [2, 3], [3, 6]]);
+      var a2 = pair[0], b2 = pair[1];
+      var cSq = a2 * a2 + b2 * b2;
+      var simp = simplifySqrt(cSq);
+      var outer = simp[0], inner = simp[1];
+      expected = "$" + fmtSqrtRaw(outer, inner) + "$";
+      params = { a: a2, b: b2, ask: "c" };
+      prompt = "直角をはさむ2辺が $" + a2 + "$ と $" + b2 + "$ の直角三角形で、斜辺 $c$ の長さは？";
+      hint = "$c = \\sqrt{" + a2 + "^2 + " + b2 + "^2}$ を計算して、ルートを簡単にしよう！";
+      expl = "$c^2 = " + a2 + "^2 + " + b2 + "^2 = " + (a2 * a2) + " + " + (b2 * b2) + " = " + cSq + "$。よって $c = \\sqrt{" + cSq + "} = " + fmtSqrtRaw(outer, inner) + "$ です。";
+      traps = [
+        "$" + fmtSqrtRaw(outer + 1, inner) + "$",
+        "$" + fmtSqrtRaw(Math.max(1, outer), inner + 1) + "$",
+        "$" + (a2 + b2) + "$",
+        "$\\sqrt{" + (a2 + b2) + "}$"
+      ];
+      built = buildUniqueStrChoices(expected, traps, rng, function (k) {
+        return "$" + fmtSqrtRaw(outer + k + 1, inner) + "$";
+      });
+    }
+
+    return {
+      id: uid("geo"),
+      diagram_type: "pythagoras",
+      diagram_params: params,
+      topic: "三平方の定理",
+      prompt: prompt,
+      hint: hint,
+      explanation: expl,
+      expected: expected,
+      choices: built.choices,
+      answer_index: built.answerIndex
+    };
+  }
+
+  function genGeometryBridge(level, rng) {
+    var kind;
+    if (level === 0) kind = rng.choice(["triangle_angle", "parallel_angles", "sector_arc"]);
+    else if (level === 1) kind = rng.choice(["sector_arc", "triangle_angle", "parallel_angles"]);
+    else if (level === 2) kind = rng.choice(["parallel_angles", "triangle_angle", "polygon_sum"]);
+    else kind = rng.choice(["inscribed_angle", "pythagoras", "pythagoras", "inscribed_angle", "polygon_sum", "sector_arc"]);
+
+    if (kind === "triangle_angle") return genGeoTriangle(level, rng);
+    if (kind === "parallel_angles") return genGeoParallel(level, rng);
+    if (kind === "sector_arc") return genGeoSector(level, rng);
+    if (kind === "polygon_sum") return genGeoPolygon(level, rng);
+    if (kind === "inscribed_angle") return genGeoInscribed(rng);
+    return genGeoPythagoras(rng);
+  }
+
+  // ==========================================================================
+  // Game 6: boss_rpg (ルート＆計算ダンジョン・ボスバトル)
+  // ==========================================================================
+  var BOSS_MONSTERS = {
+    slime: { name: "ブン数スライム", kind: "slime" },
+    golem: { name: "小数ゴーレム", kind: "golem" },
+    ghost: { name: "もじしき亡霊", kind: "ghost" },
+    knight: { name: "マイナスナイト", kind: "knight" },
+    wizard: { name: "ホウテイシキ魔導士", kind: "wizard" },
+    dragon: { name: "ルートドラゴン", kind: "dragon" }
+  };
+
+  function genBossLv0(rng) {
+    var cat = rng.choice(["kuku_div", "decimal", "fraction", "percent"]);
+    var monster, prompt, hint, expl, expected, built, topic;
+
+    if (cat === "kuku_div") {
+      monster = BOSS_MONSTERS.slime;
+      var ans, traps;
+      if (rng.random() < 0.5) {
+        var a = rng.randint(3, 9), b = rng.randint(3, 9);
+        ans = a * b;
+        prompt = "かけ算アタック！ $" + a + " \\times " + b + "$ は？";
+        hint = a + " の段の九九を思い出そう！";
+        expl = "$" + a + " \\times " + b + " = " + ans + "$ です。";
+        traps = ["$" + (ans + a) + "$", "$" + (ans - a) + "$", "$" + (ans + b) + "$", "$" + (a + b) + "$"];
+      } else {
+        var b2 = rng.randint(3, 9);
+        ans = rng.randint(3, 12);
+        var a2 = b2 * ans;
+        prompt = "わり算アタック！ $" + a2 + " \\div " + b2 + "$ は？";
+        hint = "$" + b2 + " \\times$ いくつ が $" + a2 + "$ になるかな？";
+        expl = "$" + b2 + " \\times " + ans + " = " + a2 + "$ なので、$" + a2 + " \\div " + b2 + " = " + ans + "$ です。";
+        traps = ["$" + (ans + 1) + "$", "$" + (ans - 1) + "$", "$" + (ans + 2) + "$", "$" + Math.max(1, ans - 2) + "$"];
+      }
+      expected = "$" + ans + "$";
+      built = buildUniqueStrChoices(expected, traps, rng, function (k) { return "$" + (ans + k + 3) + "$"; });
+      topic = "九九・わり算の基礎";
+    } else if (cat === "decimal") {
+      monster = BOSS_MONSTERS.golem;
+      var mode = rng.choice(["add", "sub", "mul"]);
+      if (mode === "add") {
+        var a10 = rng.randint(12, 68), b10 = rng.randint(5, 45);
+        var ans10 = a10 + b10;
+        var sa = fmtDecimalFromTenths(a10), sb = fmtDecimalFromTenths(b10), sans = fmtDecimalFromTenths(ans10);
+        prompt = "小数のたし算！ $" + sa + " + " + sb + "$ は？";
+        hint = "小数点の位置をたてにそろえて足そう！";
+        expl = "$" + sa + " + " + sb + " = " + sans + "$ です。";
+        expected = "$" + sans + "$";
+        built = buildUniqueStrChoices(expected, [
+          "$" + fmtDecimalFromTenths(ans10 + 10) + "$",
+          "$" + fmtDecimalFromTenths(Math.max(1, ans10 - 10)) + "$",
+          "$" + fmtDecimalFromTenths(ans10 + 1) + "$",
+          "$" + fmtDecimalFromTenths(ans10 + 2) + "$"
+        ], rng, function (k) { return "$" + fmtDecimalFromTenths(ans10 + k * 3) + "$"; });
+      } else if (mode === "sub") {
+        var b10s = rng.randint(6, 39), diff10 = rng.randint(5, 45);
+        var a10s = b10s + diff10;
+        var sas = fmtDecimalFromTenths(a10s), sbs = fmtDecimalFromTenths(b10s), sansS = fmtDecimalFromTenths(diff10);
+        prompt = "小数のひき算！ $" + sas + " - " + sbs + "$ は？";
+        hint = "小数点をそろえて、くり下がりに気をつけてひこう！";
+        expl = "$" + sas + " - " + sbs + " = " + sansS + "$ です。";
+        expected = "$" + sansS + "$";
+        built = buildUniqueStrChoices(expected, [
+          "$" + fmtDecimalFromTenths(diff10 + 10) + "$",
+          "$" + fmtDecimalFromTenths(Math.max(1, diff10 - 1)) + "$",
+          "$" + fmtDecimalFromTenths(diff10 + 1) + "$",
+          "$" + fmtDecimalFromTenths(diff10 + 2) + "$"
+        ], rng, function (k) { return "$" + fmtDecimalFromTenths(diff10 + k * 3) + "$"; });
+      } else {
+        var a10m = rng.choice([2, 3, 4, 5, 6, 8, 12, 15, 25]);
+        var bm = rng.randint(2, 6);
+        var ans10m = a10m * bm;
+        var sam = fmtDecimalFromTenths(a10m), sansM = fmtDecimalFromTenths(ans10m);
+        prompt = "小数のかけ算！ $" + sam + " \\times " + bm + "$ は？";
+        hint = "まず整数どうし $" + a10m + " \\times " + bm + "$ を計算して、小数点を1けた左へ動かそう！";
+        expl = "$" + a10m + " \\times " + bm + " = " + ans10m + "$ の小数点を1けた動かして $" + sansM + "$ です。";
+        expected = "$" + sansM + "$";
+        built = buildUniqueStrChoices(expected, [
+          "$" + fmtDecimalFromTenths(ans10m * 10) + "$",
+          "$" + fmtDecimalFromTenths(ans10m + bm) + "$",
+          "$" + fmtDecimalFromTenths(Math.max(1, ans10m - bm)) + "$",
+          "$" + fmtDecimalFromTenths(ans10m + 10) + "$"
+        ], rng, function (k) { return "$" + fmtDecimalFromTenths(ans10m + k * 2) + "$"; });
+      }
+      topic = "小数の計算";
+    } else if (cat === "fraction") {
+      monster = BOSS_MONSTERS.slime;
+      var pairs = [
+        [new Frac(1, 2), new Frac(1, 4)],
+        [new Frac(1, 2), new Frac(1, 6)],
+        [new Frac(1, 3), new Frac(1, 6)],
+        [new Frac(2, 3), new Frac(1, 6)],
+        [new Frac(3, 4), new Frac(1, 4)],
+        [new Frac(2, 5), new Frac(1, 5)],
+        [new Frac(3, 5), new Frac(2, 5)],
+        [new Frac(5, 6), new Frac(1, 6)],
+        [new Frac(3, 4), new Frac(1, 2)],
+        [new Frac(5, 6), new Frac(1, 3)],
+        [new Frac(1, 2), new Frac(1, 3)]
+      ];
+      var chosen = rng.choice(pairs);
+      var f1 = chosen[0], f2 = chosen[1];
+      var ansF, op, verb;
+      if (rng.random() < 0.65) {
+        ansF = f1.add(f2); op = "+"; verb = "たし算";
+      } else {
+        if (f1.lt(f2)) { var tmp = f1; f1 = f2; f2 = tmp; }
+        ansF = f1.sub(f2);
+        if (ansF.n === 0) { ansF = f1.add(f2); op = "+"; verb = "たし算"; }
+        else { op = "-"; verb = "ひき算"; }
+      }
+      expected = fmtFrac(ansF);
+      var lcmD = lcm(f1.d, f2.d);
+      var n1 = f1.n * Math.trunc(lcmD / f1.d);
+      var n2 = f2.n * Math.trunc(lcmD / f2.d);
+      prompt = "分数の" + verb + "！ $" + fmtFracRaw(f1) + " " + op + " " + fmtFracRaw(f2) + "$ は？（約分まで）";
+      hint = "分母を " + lcmD + " にそろえて（通分して）計算しよう！";
+      expl = "分母を $" + lcmD + "$ に通分すると $\\frac{" + n1 + "}{" + lcmD + "} " + op + " \\frac{" + n2 + "}{" + lcmD + "} = \\frac{" +
+        (op === "+" ? n1 + n2 : n1 - n2) + "}{" + lcmD + "} = " + fmtFracRaw(ansF) + "$ です。";
+      built = buildUniqueStrChoices(expected, [
+        fmtFrac(new Frac(f1.n + f2.n, f1.d + f2.d)),
+        fmtFrac(ansF.add(new Frac(1, Math.max(2, lcmD)))),
+        fmtFrac(ansF.sub(new Frac(1, Math.max(2, lcmD))).abs().add(new Frac(1, 6))),
+        fmtFrac(ansF.add(new Frac(1, 2)))
+      ], rng, function (k) { return fmtFrac(ansF.add(new Frac(k, 6))); });
+      topic = "分数のたし算・ひき算";
+    } else {
+      monster = BOSS_MONSTERS.ghost;
+      var pairP = rng.choice([[100, 30], [200, 10], [200, 25], [200, 30], [300, 20], [400, 25], [500, 10], [500, 40], [800, 25], [1000, 15]]);
+      var base = pairP[0], pct = pairP[1];
+      var ansP = Math.trunc((base * pct) / 100);
+      expected = "$" + ansP + "$";
+      prompt = "割合の魔法！ $" + base + "$ の $" + pct + "\\%$ はいくつ？";
+      hint = "$" + pct + "\\%$ は $\\frac{" + pct + "}{100}$ 倍することだよ！";
+      expl = "$" + base + " \\times \\frac{" + pct + "}{100} = " + ansP + "$ です。";
+      built = buildUniqueStrChoices(expected, [
+        "$" + (ansP > 10 ? Math.trunc(ansP / 2) : ansP + 5) + "$",
+        "$" + (ansP * 2) + "$",
+        "$" + (base - ansP) + "$",
+        "$" + (ansP + 10) + "$"
+      ], rng, function (k) { return "$" + (ansP + k * 10) + "$"; });
+      topic = "割合・パーセントの基礎";
+    }
+
+    return {
+      id: uid("rpg"),
+      topic: topic,
+      prompt: prompt,
+      hint: hint,
+      explanation: expl,
+      expected: expected,
+      monster_name: monster.name,
+      monster_kind: monster.kind,
+      choices: built.choices,
+      answer_index: built.answerIndex,
+      damage: 25
+    };
+  }
+
+  function genBossLv1(rng) {
+    var cat = rng.choice(["signed_mix", "substitution", "linear_eq", "proportion_val"]);
+    var monster, prompt, hint, expl, expected, built, topic;
+
+    if (cat === "signed_mix") {
+      monster = BOSS_MONSTERS.knight;
+      var a = rng.randint(-8, 8);
+      var b = rng.choice([-5, -4, -3, -2, 2, 3, 4, 5]);
+      var c = rng.choice([-4, -3, -2, 2, 3, 4]);
+      var ans = a + b * c;
+      expected = "$" + ans + "$";
+      var sb = b < 0 ? "+ (" + b + ")" : "+ " + b;
+      prompt = "四則混合斬り！ $" + a + " " + sb + " \\times " + fmtSignedNum(c) + "$ は？";
+      hint = "かけ算を先に計算してから、前の数とたし合わせよう！";
+      expl = "かけ算が先：$" + fmtSignedNum(b) + " \\times " + fmtSignedNum(c) + " = " + (b * c) + "$。よって $" + a + " + " + fmtSignedNum(b * c) + " = " + ans + "$ です。";
+      built = buildUniqueStrChoices(expected, [
+        "$" + ((a + b) * c) + "$",
+        "$" + (a - b * c) + "$",
+        "$" + (-ans) + "$",
+        "$" + (ans + 2) + "$"
+      ], rng, function (k) { return "$" + (ans + k * 3) + "$"; });
+      topic = "正負の四則混合";
+    } else if (cat === "substitution") {
+      monster = BOSS_MONSTERS.ghost;
+      var x = rng.choice([-5, -4, -3, -2, 2, 3, 4]);
+      var a2 = rng.choice([-3, -2, 2, 3, 4]);
+      var b2 = rng.choice([-7, -5, -3, 3, 5, 7]);
+      var ans2 = a2 * x + b2;
+      expected = "$" + ans2 + "$";
+      var expr = fmtLinearSide(a2, b2);
+      prompt = "代入スペル！ $x = " + x + "$ のとき、$" + expr + "$ の値は？";
+      hint = "$x$ のところに $(" + x + ")$ をかっこ付きで入れて計算しよう！";
+      var sgn = b2 > 0 ? "+" : "-";
+      expl = "$" + a2 + " \\times " + fmtSignedNum(x) + " " + sgn + " " + Math.abs(b2) + " = " + (a2 * x) + " " + sgn + " " + Math.abs(b2) + " = " + ans2 + "$ です。";
+      built = buildUniqueStrChoices(expected, [
+        "$" + (-a2 * x + b2) + "$",
+        "$" + (a2 * x - b2) + "$",
+        "$" + (-ans2) + "$",
+        "$" + (ans2 + 2) + "$"
+      ], rng, function (k) { return "$" + (ans2 + k * 2) + "$"; });
+      topic = "文字式の値（代入）";
+    } else if (cat === "linear_eq") {
+      monster = BOSS_MONSTERS.wizard;
+      var sols = [];
+      for (var sv = -7; sv <= 8; sv++) if (sv !== 0) sols.push(sv);
+      var bs = [];
+      for (var bv = -9; bv <= 9; bv++) if (bv !== 0) bs.push(bv);
+      var sol = rng.choice(sols);
+      var a3 = rng.randint(2, 6);
+      var b3 = rng.choice(bs);
+      var c3 = a3 * sol + b3;
+      expected = "$x = " + sol + "$";
+      var eq = fmtLinearSide(a3, b3) + " = " + c3;
+      prompt = "方程式ブレイク！ $" + eq + "$ の解は？";
+      hint = "まず左辺の定数を右辺へ移項して、最後に " + a3 + " でわろう！";
+      expl = "$" + a3 + "x = " + c3 + " " + (b3 > 0 ? "-" : "+") + " " + Math.abs(b3) + " = " + (c3 - b3) + "$ → 両辺を $" + a3 + "$ でわって $x = " + sol + "$ です。";
+      built = buildUniqueStrChoices(expected, [
+        "$x = " + (-sol) + "$",
+        "$x = " + (sol + 1) + "$",
+        "$x = " + (sol - 1) + "$",
+        "$x = " + (sol + 2) + "$"
+      ], rng, function (k) { return "$x = " + (sol + k + 2) + "$"; });
+      topic = "一次方程式";
+    } else {
+      monster = BOSS_MONSTERS.golem;
+      var ans4, traps4;
+      if (rng.random() < 0.5) {
+        var a4 = rng.choice([-4, -3, -2, 2, 3, 4, 5]);
+        var x1 = rng.choice([-3, -2, 2, 3, 4]);
+        var y1 = a4 * x1;
+        var x2Pool = [-5, -4, 3, 4, 5, 6].filter(function (v) { return v !== x1; });
+        var x2 = rng.choice(x2Pool);
+        ans4 = a4 * x2;
+        expected = "$" + ans4 + "$";
+        prompt = "$y$ は $x$ に比例し、$x = " + x1 + "$ のとき $y = " + y1 + "$。$x = " + x2 + "$ のとき $y$ は？";
+        hint = "まず比例定数 $a = y \\div x = " + y1 + " \\div " + fmtSignedNum(x1) + "$ を求めよう！";
+        expl = "$a = " + y1 + " \\div " + fmtSignedNum(x1) + " = " + a4 + "$ より $y = " + a4 + "x$。$x = " + x2 + "$ を代入して $y = " + ans4 + "$ です。";
+        traps4 = ["$" + (-ans4) + "$", "$" + (ans4 + a4) + "$", "$" + (ans4 - a4) + "$", "$" + (a4 + x2) + "$"];
+      } else {
+        var kVal = rng.choice([12, 18, 24, 36, -12, -24]);
+        var divs = [-6, -4, -3, -2, 2, 3, 4, 6].filter(function (d) { return kVal % d === 0; });
+        var pairX = rng.sample(divs, 2);
+        var ix1 = pairX[0], ix2 = pairX[1];
+        var iy1 = Math.trunc(kVal / ix1);
+        ans4 = Math.trunc(kVal / ix2);
+        expected = "$" + ans4 + "$";
+        prompt = "$y$ は $x$ に反比例し、$x = " + ix1 + "$ のとき $y = " + iy1 + "$。$x = " + ix2 + "$ のとき $y$ は？";
+        hint = "反比例では $x \\times y = a$ がいつでも一定だよ！";
+        expl = "比例定数 $a = " + ix1 + " \\times " + fmtSignedNum(iy1) + " = " + kVal + "$。よって $y = " + kVal + " \\div " + fmtSignedNum(ix2) + " = " + ans4 + "$ です。";
+        traps4 = ["$" + (-ans4) + "$", "$" + (ans4 + 2) + "$", "$" + (ans4 - 2) + "$", "$" + iy1 + "$"];
+      }
+      built = buildUniqueStrChoices(expected, traps4, rng, function (k2) { return "$" + (ans4 + k2 * 3) + "$"; });
+      topic = "比例・反比例の式";
+    }
+
+    return {
+      id: uid("rpg"),
+      topic: topic,
+      prompt: prompt,
+      hint: hint,
+      explanation: expl,
+      expected: expected,
+      monster_name: monster.name,
+      monster_kind: monster.kind,
+      choices: built.choices,
+      answer_index: built.answerIndex,
+      damage: 25
+    };
+  }
+
+  function genBossLv2(rng) {
+    var cat = rng.choice(["simultaneous", "linear_func", "probability", "monomial"]);
+    var monster, prompt, hint, expl, expected, built, topic;
+
+    if (cat === "simultaneous") {
+      monster = BOSS_MONSTERS.wizard;
+      var x = rng.randint(1, 7), y = rng.randint(1, 6);
+      var askVar = rng.choice(["x", "y"]);
+      var ans = askVar === "x" ? x : y;
+      if (rng.random() < 0.5) {
+        var s = x + y, d = x - y;
+        prompt = "連立魔法！ $x + y = " + s + ",\\; x - y = " + d + "$ のとき、$" + askVar + "$ の値は？";
+        hint = "2つの式をそのまま足すと $y$ が消えて $2x$ になるよ！";
+        expl = "2式を足すと $2x = " + (s + d) + " \\Rightarrow x = " + x + "$、$y = " + s + " - " + x + " = " + y + "$。よって $" + askVar + " = " + ans + "$ です。";
+      } else {
+        var c1 = 2 * x + y, c2 = x + y;
+        prompt = "連立魔法！ $2x + y = " + c1 + ",\\; x + y = " + c2 + "$ のとき、$" + askVar + "$ の値は？";
+        hint = "上の式から下の式をひくと $y$ が消えて $x$ が一発で出るよ！";
+        expl = "上の式 $-$ 下の式より $x = " + c1 + " - " + c2 + " = " + x + "$、$y = " + c2 + " - " + x + " = " + y + "$。よって $" + askVar + " = " + ans + "$ です。";
+      }
+      expected = "$" + ans + "$";
+      built = buildUniqueStrChoices(expected, [
+        "$" + (askVar === "x" ? y : x) + "$",
+        "$" + (ans + 1) + "$",
+        "$" + Math.max(0, ans - 1) + "$",
+        "$" + (ans + 2) + "$"
+      ], rng, function (k) { return "$" + (ans + k + 2) + "$"; });
+      topic = "連立方程式";
+    } else if (cat === "linear_func") {
+      monster = BOSS_MONSTERS.knight;
+      var a = rng.choice([-3, -2, -1, 2, 3, 4]);
+      var b = rng.choice([-5, -3, -2, 1, 2, 4, 5]);
+      var x1 = rng.randint(1, 4);
+      var x2 = x1 + rng.randint(2, 4);
+      var y1 = a * x1 + b;
+      var ansL, trapsL;
+      if (rng.random() < 0.5) {
+        ansL = b;
+        prompt = "傾きが $" + a + "$ で、点 $(" + x1 + ", " + y1 + ")$ を通る一次関数の切片 $b$ は？";
+        hint = "$y = " + a + "x + b$ に $x = " + x1 + ", y = " + y1 + "$ を代入して $b$ を求めよう！";
+        expl = "$" + y1 + " = " + a + " \\times " + x1 + " + b = " + (a * x1) + " + b$ より $b = " + y1 + " - " + (a * x1) + " = " + b + "$ です。";
+        trapsL = ["$" + (-b) + "$", "$" + (b + 2) + "$", "$" + (b - 2) + "$", "$" + a + "$"];
+      } else {
+        ansL = a * (x2 - x1);
+        var eq = fmtGraphEquation("linear", a, b);
+        prompt = "一次関数 " + eq + " で、$x$ が $" + x1 + "$ から $" + x2 + "$ まで増加するときの「$y$ の増加量」は？";
+        hint = "$y$ の増加量 $= (\\text{変化の割合 } a) \\times (x\\text{ の増加量})$ だよ！";
+        expl = "$x$ の増加量は $" + x2 + " - " + x1 + " = " + (x2 - x1) + "$。よって $y$ の増加量は $" + a + " \\times " + (x2 - x1) + " = " + ansL + "$ です。";
+        trapsL = ["$" + a + "$", "$" + (-ansL) + "$", "$" + (ansL + b) + "$", "$" + (x2 - x1) + "$"];
+      }
+      expected = "$" + ansL + "$";
+      built = buildUniqueStrChoices(expected, trapsL, rng, function (k) { return "$" + (ansL + k * 2) + "$"; });
+      topic = "一次関数";
+    } else if (cat === "probability") {
+      monster = BOSS_MONSTERS.ghost;
+      var scenarios = [
+        ["1つのサイコロを1回投げるとき、偶数の目が出る確率は？", 3, 6, "偶数は 2, 4, 6 の3通り。全6通りなので"],
+        ["1つのサイコロを1回投げるとき、3の倍数の目が出る確率は？", 2, 6, "3の倍数は 3, 6 の2通り。全6通りなので"],
+        ["1つのサイコロを1回投げるとき、4以下の目が出る確率は？", 4, 6, "4以下は 1, 2, 3, 4 の4通り。全6通りなので"],
+        ["1つのサイコロを1回投げるとき、5以上の目が出る確率は？", 2, 6, "5以上は 5, 6 の2通り。全6通りなので"],
+        ["1つのサイコロを1回投げるとき、素数（2, 3, 5）の目が出る確率は？", 3, 6, "素数は 2, 3, 5 の3通り。全6通りなので"],
+        ["赤玉3個・白玉5個が入った袋から1個引くとき、赤玉が出る確率は？", 3, 8, "全8個のうち赤玉は3個なので"],
+        ["赤玉2個・青玉4個・黄玉2個が入った袋から1個引くとき、青玉が出る確率は？", 4, 8, "全8個のうち青玉は4個なので"],
+        ["2枚のコインを同時に投げるとき、2枚とも表が出る確率は？", 1, 4, "(表,表)(表,裏)(裏,表)(裏,裏) の4通りのうち1通りなので"],
+        ["2枚のコインを同時に投げるとき、1枚が表で1枚が裏になる確率は？", 2, 4, "(表,裏)と(裏,表)の2通り。全4通りなので"],
+        ["大小2つのサイコロを投げるとき、目の和が7になる確率は？", 6, 36, "(1,6)(2,5)(3,4)(4,3)(5,2)(6,1)の6通り。全36通りなので"],
+        ["大小2つのサイコロを投げるとき、同じ目（ゾロ目）が出る確率は？", 6, 36, "(1,1)〜(6,6)の6通り。全36通りなので"]
+      ];
+      var sc = rng.choice(scenarios);
+      var ansPr = new Frac(sc[1], sc[2]);
+      expected = fmtFrac(ansPr);
+      prompt = "確率の試練！ " + sc[0];
+      hint = "『あてはまる場合の数 ÷ すべての場合の数』を約分しよう！";
+      expl = sc[3] + " $\\frac{" + sc[1] + "}{" + sc[2] + "} = " + fmtFracRaw(ansPr) + "$ です。";
+      var candFracs = [
+        new Frac(1, 2), new Frac(1, 3), new Frac(2, 3), new Frac(1, 4),
+        new Frac(3, 4), new Frac(1, 6), new Frac(5, 6), new Frac(3, 8), new Frac(5, 8)
+      ];
+      rng.shuffle(candFracs);
+      var trapsPr = candFracs.filter(function (fr) { return !fr.eq(ansPr); }).map(fmtFrac);
+      built = buildUniqueStrChoices(expected, trapsPr, rng, function (k) { return fmtFrac(new Frac(1, k + 4)); });
+      topic = "確率の基礎";
+    } else {
+      monster = BOSS_MONSTERS.golem;
+      var am = rng.choice([-4, -3, -2, 2, 3, 4, 5]);
+      var bm = rng.choice([-4, -3, -2, 2, 3, 4]);
+      var ansM = am * bm;
+      expected = "$" + ansM + "x^2$";
+      prompt = "単項式アタック！ $(" + am + "x) \\times (" + bm + "x)$ は？";
+      hint = "数字どうしをかけ算して、$x \\times x = x^2$ をつけよう！";
+      expl = "係数どうし $" + am + " \\times " + fmtSignedNum(bm) + " = " + ansM + "$、文字は $x \\times x = x^2$ より " + expected + " です。";
+      built = buildUniqueStrChoices(expected, [
+        "$" + ansM + "x$",
+        "$" + (-ansM) + "x^2$",
+        "$" + (am + bm) + "x^2$",
+        "$" + (ansM + 2) + "x^2$"
+      ], rng, function (k) { return "$" + (ansM + k * 2) + "x^2$"; });
+      topic = "単項式の乗法";
+    }
+
+    return {
+      id: uid("rpg"),
+      topic: topic,
+      prompt: prompt,
+      hint: hint,
+      explanation: expl,
+      expected: expected,
+      monster_name: monster.name,
+      monster_kind: monster.kind,
+      choices: built.choices,
+      answer_index: built.answerIndex,
+      damage: 30
+    };
+  }
+
+  function genBossLv3(rng) {
+    var cat = rng.choice(["sqrt_add", "sqrt_mul", "quad_eq", "expand", "quad_rate"]);
+    var monster, prompt, hint, expl, expected, built, topic;
+
+    if (cat === "sqrt_add") {
+      monster = BOSS_MONSTERS.dragon;
+      var base = rng.choice([2, 3, 5]);
+      var pairM = rng.sample([1, 2, 3, 4, 5], 2);
+      var m1 = pairM[0], m2 = pairM[1];
+      var n1 = m1 * m1 * base, n2 = m2 * m2 * base;
+      var op = (rng.random() < 0.65 || m1 <= m2) ? "+" : "-";
+      var resM = op === "+" ? m1 + m2 : m1 - m2;
+      expected = "$" + fmtSqrtRaw(resM, base) + "$";
+      prompt = "ルート竜のブレス！ $\\sqrt{" + n1 + "} " + op + " \\sqrt{" + n2 + "}$ を簡単にすると？";
+      hint = "どちらも $a\\sqrt{" + base + "}$ の形に直してから計算しよう！";
+      expl = "$\\sqrt{" + n1 + "} = " + fmtSqrtRaw(m1, base) + "$、$\\sqrt{" + n2 + "} = " + fmtSqrtRaw(m2, base) + "$ なので、$" +
+        fmtSqrtRaw(m1, base) + " " + op + " " + fmtSqrtRaw(m2, base) + " = " + fmtSqrtRaw(resM, base) + "$ です。";
+      built = buildUniqueStrChoices(expected, [
+        "$\\sqrt{" + (op === "+" ? n1 + n2 : Math.abs(n1 - n2)) + "}$",
+        "$" + fmtSqrtRaw(resM + 1, base) + "$",
+        "$" + fmtSqrtRaw(Math.max(1, resM - 1), base) + "$",
+        "$" + fmtSqrtRaw(resM, base + 1) + "$"
+      ], rng, function (k) { return "$" + fmtSqrtRaw(resM + k + 1, base) + "$"; });
+      topic = "平方根の加法・減法";
+    } else if (cat === "sqrt_mul") {
+      monster = BOSS_MONSTERS.dragon;
+      var pairS = rng.choice([[2, 6], [3, 6], [2, 8], [3, 12], [2, 10], [3, 15], [6, 8], [6, 12]]);
+      var a = pairS[0], b = pairS[1];
+      var prod = a * b;
+      var simp = simplifySqrt(prod);
+      var outer = simp[0], inner = simp[1];
+      expected = "$" + fmtSqrtRaw(outer, inner) + "$";
+      prompt = "ルート乗法斬り！ $\\sqrt{" + a + "} \\times \\sqrt{" + b + "}$ を簡単にすると？";
+      hint = "中身どうしをかけてから、2乗のペアを外へ出そう！";
+      expl = "$\\sqrt{" + a + "} \\times \\sqrt{" + b + "} = \\sqrt{" + prod + "} = " + fmtSqrtRaw(outer, inner) + "$ です。";
+      built = buildUniqueStrChoices(expected, [
+        "$" + fmtSqrtRaw(outer + 1, inner) + "$",
+        outer > 1 ? "$" + fmtSqrtRaw(Math.max(1, outer - 1), inner) + "$" : "$\\sqrt{" + (a + b) + "}$",
+        "$\\sqrt{" + (a + b) + "}$",
+        "$" + (outer * inner) + "$"
+      ], rng, function (k) { return "$" + fmtSqrtRaw(outer + k + 1, inner) + "$"; });
+      topic = "平方根の乗法";
+    } else if (cat === "quad_eq") {
+      monster = BOSS_MONSTERS.wizard;
+      var roots = [-6, -5, -4, -3, -2, -1, 1, 2, 3, 4, 5, 6];
+      var rPair = rng.sample(roots, 2).sort(function (u, v) { return u - v; });
+      var r1 = rPair[0], r2 = rPair[1];
+      var bq = -(r1 + r2), cq = r1 * r2;
+      var poly = fmtQuadraticMonicRaw(bq, cq);
+      expected = "$x = " + r1 + ",\\; " + r2 + "$";
+      prompt = "魔王の二次方程式！ $" + poly + " = 0$ の解は？";
+      hint = "左辺を因数分解して $(x - " + r1 + ")(x - " + r2 + ") = 0$ の形にしよう！";
+      var fac = fmtFactorPair(-r1, -r2);
+      expl = "因数分解すると " + fac + " $= 0$ となるので、解は $x = " + r1 + ",\\; " + r2 + "$ です。";
+      built = buildUniqueStrChoices(expected, [
+        "$x = " + (-r2) + ",\\; " + (-r1) + "$",
+        "$x = " + r1 + ",\\; " + (-r2) + "$",
+        "$x = " + (-r1) + ",\\; " + r2 + "$",
+        "$x = " + (r1 + 1) + ",\\; " + (r2 + 1) + "$"
+      ], rng, function (k) { return "$x = " + (r1 + k) + ",\\; " + (r2 + k) + "$"; });
+      topic = "二次方程式の解";
+    } else if (cat === "expand") {
+      monster = BOSS_MONSTERS.knight;
+      var rootsE = [-6, -5, -4, -3, -2, -1, 1, 2, 3, 4, 5, 6];
+      var pPair = rng.sample(rootsE, 2).sort(function (u, v) { return u - v; });
+      var p = pPair[0], q = pPair[1];
+      var be = p + q, ce = p * q;
+      var facE = fmtFactorPair(p, q);
+      expected = "$" + fmtQuadraticMonicRaw(be, ce) + "$";
+      prompt = "乗法公式アタック！ " + facE + " を展開すると？";
+      hint = "$(x + a)(x + b) = x^2 + (a + b)x + ab$ を使おう！";
+      expl = "和は $" + p + " + " + fmtSignedNum(q) + " = " + be + "$、積は $" + p + " \\times " + fmtSignedNum(q) + " = " + ce + "$ より " + expected + " です。";
+      built = buildUniqueStrChoices(expected, [
+        "$" + fmtQuadraticMonicRaw(-be, ce) + "$",
+        "$" + fmtQuadraticMonicRaw(be, -ce) + "$",
+        "$" + fmtQuadraticMonicRaw(ce, be) + "$",
+        "$" + fmtQuadraticMonicRaw(be + 2, ce) + "$"
+      ], rng, function (k) { return "$" + fmtQuadraticMonicRaw(be + k, ce + k) + "$"; });
+      topic = "乗法公式の展開";
+    } else {
+      monster = BOSS_MONSTERS.dragon;
+      var ar = rng.choice([-2, -1, 1, 2, 3]);
+      var x1 = rng.randint(1, 3);
+      var x2 = x1 + rng.randint(2, 4);
+      var ansR = ar * (x1 + x2);
+      expected = "$" + ansR + "$";
+      var eqR = fmtGraphEquation("quadratic", ar, 0);
+      prompt = "関数 " + eqR + " で、$x$ が $" + x1 + "$ から $" + x2 + "$ まで増加するときの「変化の割合」は？";
+      hint = "裏ワザ公式：変化の割合 $= a(p + q)$ で一発！";
+      expl = "$y = ax^2$ の変化の割合は $a(p + q) = " + ar + " \\times (" + x1 + " + " + x2 + ") = " + ar + " \\times " + (x1 + x2) + " = " + ansR + "$ です。";
+      built = buildUniqueStrChoices(expected, [
+        "$" + (ar * (x2 - x1)) + "$",
+        "$" + (-ansR) + "$",
+        "$" + (ar * x1 * x2) + "$",
+        "$" + (ansR + ar) + "$"
+      ], rng, function (k) { return "$" + (ansR + k * 2) + "$"; });
+      topic = "二次関数の変化の割合";
+    }
+
+    return {
+      id: uid("rpg"),
+      topic: topic,
+      prompt: prompt,
+      hint: hint,
+      explanation: expl,
+      expected: expected,
+      monster_name: monster.name,
+      monster_kind: monster.kind,
+      choices: built.choices,
+      answer_index: built.answerIndex,
+      damage: 35
+    };
+  }
+
+  function genBossRpg(level, rng) {
+    if (level === 0) return genBossLv0(rng);
+    if (level === 1) return genBossLv1(rng);
+    if (level === 2) return genBossLv2(rng);
+    return genBossLv3(rng);
+  }
+
+  var GENERATORS = {
+    elevator: genElevator,
+    balance: genBalance,
+    graph_shooter: genGraphShooter,
+    algebra_drop: genAlgebraDrop,
+    geometry_bridge: genGeometryBridge,
+    boss_rpg: genBossRpg
+  };
+
+  function generateGamePack(gameId, level, count, seed) {
+    if (!GENERATORS[gameId]) {
+      throw new Error("Unknown game_id: " + gameId);
+    }
+    var lv = Math.max(0, Math.min(3, Math.trunc(level == null ? 1 : Number(level))));
+    var n = Math.max(1, Math.min(50, Math.trunc(count == null ? 10 : Number(count))));
+    var rng = createRng(seed);
+    var genFn = GENERATORS[gameId];
+
+    var problems = [];
+    var recentPrompts = [];
+    for (var i = 0; i < n; i++) {
+      var picked = null;
+      var tail = recentPrompts.slice(-4);
+      for (var attempt = 0; attempt < 15; attempt++) {
+        var cand = genFn(lv, rng);
+        picked = cand;
+        if (tail.indexOf(cand.prompt) === -1) break;
+      }
+      problems.push(picked);
+      recentPrompts.push(picked.prompt);
+    }
+    return problems;
+  }
+
+  function getGamesCatalog() {
+    return deepClone(GAMES_CATALOG);
+  }
+
+  function getMiniLesson(gameId, level) {
+    var game = GAMES_BY_ID[gameId];
+    if (!game) throw new Error("Unknown game_id: " + gameId);
+    var lv = Math.max(0, Math.min(3, Math.trunc(level == null ? 1 : Number(level))));
+    return deepClone(game.mini_lessons[String(lv)]);
+  }
+
+  // ==========================================================================
+  // 24-Character Math Gacha Catalog (N×10 / R×8 / SR×4 / SSR×2)
+  // ==========================================================================
+  var GACHA_COST = 100;
+  var DUPLICATE_REFUND = 30;
+  var RARITY_ORDER = ["N", "R", "SR", "SSR"];
+  var RARITY_WEIGHTS = { N: 54.0, R: 30.0, SR: 12.0, SSR: 4.0 };
+
+  var GACHA_CHARACTERS = [
+    // N (Normal) — 10 characters
+    { id: "zero_spirit", name: "ゼロの精霊", rarity: "N", icon: "🫧", color: "#38bdf8", title: "すべての出発点", cheer_quote: "ゼロから始めればOK！1歩すすむだけで大勝利だよ！", math_trivia: "0は「何もない」だけでなく、プラスとマイナスのど真ん中の基準点なんだよ。" },
+    { id: "plus_boy", name: "プラスボーイ", rarity: "N", icon: "➕", color: "#f97316", title: "前向きエレベーター隊員", cheer_quote: "どんどん上へあがっていこう！きみのスコアもプラス上昇中！", math_trivia: "たし算は順番を入れかえても答えが同じになる「交換法則」があるよ。" },
+    { id: "minus_knight", name: "マイナスナイト", rarity: "N", icon: "🛡️", color: "#6366f1", title: "地下階の守護騎士", cheer_quote: "マイナス×マイナスはプラス！ピンチをチャンスに変えるのだ！", math_trivia: "マイナスを引くことは「反対の反対」だから、プラスをたすのと同じになるよ。" },
+    { id: "fraction_slime", name: "ぶんすうスライム", rarity: "N", icon: "🍰", color: "#ec4899", title: "ホールケーキ分割名人", cheer_quote: "分母をそろえれば怖くないよ！約分するとスッキリ変身するぷる！", math_trivia: "どんな分数も分子と分母を同じ数でわって簡単にする「約分」ができるよ。" },
+    { id: "decimal_penguin", name: "しょうすうペンギン", rarity: "N", icon: "🐧", color: "#0ea5e9", title: "小数点パトロール", cheer_quote: "小数点の位置をピシッとそろえよう！それだけでミス激減だペン！", math_trivia: "0.5 = 1/2、0.25 = 1/4 と覚えておくと計算スピードがぐんと上がるよ。" },
+    { id: "kuku_cat", name: "九九にゃんこ", rarity: "N", icon: "🐱", color: "#f59e0b", title: "リズム暗算の達人", cheer_quote: "リズムよくサクサク解こうにゃ！ミスしてもすぐやり直せばOKにゃ！", math_trivia: "9の段の答えは、十の位と一の位をたすと必ず9になる不思議があるよ。" },
+    { id: "kakko_turtle", name: "かっこガードガメ", rarity: "N", icon: "🐢", color: "#10b981", title: "計算の順番マスター", cheer_quote: "かっこ()の中とかけ算・わり算が最優先！あわてずじっくりいこう！", math_trivia: "かっこの前にマイナスがついたら、中の符号がぜんぶひっくり返るよ。" },
+    { id: "percent_bee", name: "パーセントみつばち", rarity: "N", icon: "🐝", color: "#eab308", title: "わりあいハンター", cheer_quote: "10%は10分の1！まずは10%を見つければ割合はかんたんだブーン！", math_trivia: "パーセント(%)の記号は「100ぶんの(per cent)」の文字が変化して生まれたよ。" },
+    { id: "compass_fox", name: "コンパスきつね", rarity: "N", icon: "🦊", color: "#fb7185", title: "まんまる作図職人", cheer_quote: "コンパスひとつで正確な円も垂直二等分線も描けるコン！", math_trivia: "円の中心から円周までの距離（半径）はどこを測ってもぜんぶ同じ長さだよ。" },
+    { id: "ruler_dog", name: "じょうぎワンコ", rarity: "N", icon: "🐶", color: "#14b8a6", title: "まっすぐ直線ボーイ", cheer_quote: "2つの点が決まれば直線は1本にビシッと決まるワン！", math_trivia: "三角形の3つの内角をぜんぶたすと、どんな形でも必ず180°になるよ。" },
+    // R (Rare) — 8 characters
+    { id: "tenbin_mage", name: "テンビン魔導士", rarity: "R", icon: "⚖️", color: "#8b5cf6", title: "等式バランスの守護者", cheer_quote: "左右の皿に同じ操作をすればつり合いは崩れない！移項で符号チェンジ！", math_trivia: "方程式の「移項」は、両辺から同じ数をひいたりたしたりする魔法の近道だよ。" },
+    { id: "pi_fairy", name: "パイの妖精", rarity: "R", icon: "🥧", color: "#f43f5e", title: "無限小数の歌姫", cheer_quote: "3.14のかわりに π を使えば計算が超ラクチンになるよ♪", math_trivia: "円周率 π は 3.14159265… と規則なく永遠に続く無理数なんだよ。" },
+    { id: "slope_falcon", name: "かたむきハヤブサ", rarity: "R", icon: "🦅", color: "#2563eb", title: "一次関数の空の王者", cheer_quote: "右に1すすんで上下にa！切片bからスタートすればグラフは一撃だ！", math_trivia: "一次関数 y = ax + b の a は直線の傾き、b は y軸と交わる切片を表すよ。" },
+    { id: "x_phantom", name: "ミステリーX怪盗", rarity: "R", icon: "🎩", color: "#4f46e5", title: "未知数をあばく名探偵", cheer_quote: "わからない数はとりあえず x と置け！正体を暴く瞬間が最高にクールだぜ！", math_trivia: "未知数に x を使うようになったのは17世紀の数学者デカルトがきっかけだよ。" },
+    { id: "douruikou_robo", name: "ドウルイコウ・ロボ", rarity: "R", icon: "🤖", color: "#06b6d4", title: "文字式合体マシーン", cheer_quote: "同じ文字どうしをガシャンと合体！xとyと数字はしっかり仕分けせよ！", math_trivia: "3x + 2x は 5x に合体できるけど、3x + 2y は文字が違うからそのままにするよ。" },
+    { id: "angle_owl", name: "かくどフクロウ博士", rarity: "R", icon: "🦉", color: "#0d9488", title: "平行線Zの目の持ち主", cheer_quote: "平行線を見つけたら『Z』の錯角と『F』の同位角を探すホウ！", math_trivia: "n角形の内角の和は 180°×(n-2) で、外角の和は何角形でも常に360°だよ。" },
+    { id: "dice_rabbit", name: "かくりつウサギ", rarity: "R", icon: "🎲", color: "#d946ef", title: "樹形図マジシャン", cheer_quote: "ぜんぶで何通りあるか数えて分母にしよう！約分を忘れずにピョン！", math_trivia: "サイコロ2個を振ったときの出目の組み合わせは全部で 6×6 = 36通りあるよ。" },
+    { id: "sector_dolphin", name: "おうぎ形イルカ", rarity: "R", icon: "🐬", color: "#0284c7", title: "中心角サーファー", cheer_quote: "おうぎ形は円の『中心角/360』のピザスライス！割合をかけるだけだよ！", math_trivia: "おうぎ形の面積は 1/2 × 弧の長さ × 半径 でも一発で求められるんだよ。" },
+    // SR (Super Rare) — 4 characters
+    { id: "pythagoras_knight", name: "ピタゴラス騎士", rarity: "SR", icon: "⚔️", color: "#f59e0b", title: "直角三角形の英雄", cheer_quote: "a² + b² = c²！3:4:5 や 5:12:13 の黄金比を覚えたら無敵の剣士だ！", math_trivia: "三平方の定理には世界中に400通り以上の証明方法が存在するといわれているよ。" },
+    { id: "parabola_phoenix", name: "放物線フェニックス", rarity: "SR", icon: "🔥", color: "#ef4444", title: "y=ax² の炎の翼", cheer_quote: "y軸をはさんで左右対称に舞い上がれ！xが2倍ならyは4倍に羽ばたくぞ！", math_trivia: "ボールを投げたときの軌道やパラボラアンテナの形もすべて放物線なんだよ。" },
+    { id: "root_dragon", name: "ルートドラゴン", rarity: "SR", icon: "🐉", color: "#16a34a", title: "平方根の伝説竜", cheer_quote: "2乗のペアができたらルートの外へ脱出だ！√12 = 2√3 の変身を使いこなせ！", math_trivia: "√2 は約1.41421356（ひとよひとよにひとみごろ）でコピー用紙の縦横比にも使われているよ。" },
+    { id: "inscribed_angel", name: "円周角の天使", rarity: "SR", icon: "🪽", color: "#a855f7", title: "半円90度の光の使い", cheer_quote: "円周角は中心角のちょうど半分！直径の円周角はいつでも直角90°だよ✨", math_trivia: "同じ弧の上に立つ円周角は、円周上のどこに点を動かしてもずっと同じ角度だよ。" },
+    // SSR (Super Super Rare) — 2 characters
+    { id: "kainokoshiki_sage", name: "カイノコウシキ賢者", rarity: "SSR", icon: "🧙", color: "#eab308", title: "あらゆる二次方程式を解く大賢者", cheer_quote: "因数分解できなくても大丈夫！解の公式があればすべての二次方程式を制覇できるぞ！", math_trivia: "二次方程式 ax²+bx+c=0 の解の公式は「平方完成」という変形から生まれるんだよ。" },
+    { id: "arcade_math_emperor", name: "アーケード数理皇帝", rarity: "SSR", icon: "👑", color: "#f97316", title: "全6大ゲーム統括グランドマスター", cheer_quote: "楽しむ心こそ最強の才能！きみはもう立派な中学数学マスターだ！！", math_trivia: "数学の「発見する楽しさ」は小学校の計算から大学数学まですべて一本につながっているよ。" }
+  ];
+
+  var CATALOG_BY_ID = {};
+  GACHA_CHARACTERS.forEach(function (c) { CATALOG_BY_ID[c.id] = c; });
+
+  function getCatalog() {
+    return deepClone(GACHA_CHARACTERS);
+  }
+
+  function getCharacterById(charId) {
+    if (!charId) return null;
+    var item = CATALOG_BY_ID[String(charId)];
+    return item ? deepClone(item) : null;
+  }
+
+  function pullGacha(ownedIds, seed) {
+    var rng = createRng(seed);
+    var owned = new Set(Array.isArray(ownedIds) ? ownedIds : []);
+
+    var weights = RARITY_ORDER.map(function (k) { return RARITY_WEIGHTS[k]; });
+    var chosenRarity = rng.weightedChoice(RARITY_ORDER, weights);
+
+    var unownedAll = GACHA_CHARACTERS.filter(function (c) { return !owned.has(c.id); });
+    var poolInRarity = GACHA_CHARACTERS.filter(function (c) { return c.rarity === chosenRarity; });
+    var unownedInRarity = poolInRarity.filter(function (c) { return !owned.has(c.id); });
+
+    var picked;
+    if (unownedAll.length > 0) {
+      if (unownedInRarity.length === 0 && rng.random() < 0.75) {
+        var availRarities = RARITY_ORDER.filter(function (k) {
+          return GACHA_CHARACTERS.some(function (c) { return c.rarity === k && !owned.has(c.id); });
+        });
+        var availWeights = availRarities.map(function (k) { return RARITY_WEIGHTS[k]; });
+        chosenRarity = rng.weightedChoice(availRarities, availWeights);
+        poolInRarity = GACHA_CHARACTERS.filter(function (c) { return c.rarity === chosenRarity; });
+        unownedInRarity = poolInRarity.filter(function (c) { return !owned.has(c.id); });
+      }
+      if (unownedInRarity.length > 0 && (unownedInRarity.length === poolInRarity.length || rng.random() < 0.85)) {
+        picked = rng.choice(unownedInRarity);
+      } else {
+        picked = rng.choice(poolInRarity);
+      }
+    } else {
+      picked = rng.choice(poolInRarity);
+    }
+
+    var isNew = !owned.has(picked.id);
+    var refund = isNew ? 0 : DUPLICATE_REFUND;
+    return {
+      character: deepClone(picked),
+      is_new: isNew,
+      refund_coins: refund
+    };
+  }
+
+  var ArcadeEngine = {
+    GAME_IDS: GAME_IDS.slice(),
+    LEVEL_META: LEVEL_META.slice(),
+    GACHA_COST: GACHA_COST,
+    DUPLICATE_REFUND: DUPLICATE_REFUND,
+    RARITY_ORDER: RARITY_ORDER.slice(),
+    RARITY_WEIGHTS: Object.assign({}, RARITY_WEIGHTS),
+    getGamesCatalog: getGamesCatalog,
+    getMiniLesson: getMiniLesson,
+    generateGamePack: generateGamePack,
+    getCatalog: getCatalog,
+    getCharacterById: getCharacterById,
+    pullGacha: pullGacha
+  };
+
+  global.ArcadeEngine = ArcadeEngine;
+  if (typeof module !== "undefined" && module.exports) {
+    module.exports = ArcadeEngine;
+  }
+})(typeof window !== "undefined" ? window : globalThis);
+</script>

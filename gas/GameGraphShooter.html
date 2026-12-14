@@ -1,0 +1,1756 @@
+<script>
+/* ============================================================================
+ * Game 3: グラフ・レーザーシューター (Graph Laser Shooter)
+ * Global: window.MathGameGraphShooter
+ * Contract: mount(container, config, callbacks) => { destroy() }
+ * ============================================================================ */
+(function () {
+  'use strict';
+
+  const STYLE_ID = 'jma2-graph-shooter-style';
+
+  function injectStyles() {
+    if (document.getElementById(STYLE_ID)) return;
+    const style = document.createElement('style');
+    style.id = STYLE_ID;
+    style.textContent = `
+      .jma2-gs-root {
+        --gs-text: #f8fafc;
+        --gs-muted: #94a3b8;
+        --gs-card: rgba(15, 23, 42, 0.88);
+        --gs-border: rgba(56, 189, 248, 0.34);
+        font-family: 'Hiragino Kaku Gothic ProN', 'Yu Gothic', 'Meiryo', system-ui, -apple-system, sans-serif;
+        color: var(--gs-text);
+        background: radial-gradient(circle at top right, #1e1b4b 0%, #090d1f 55%, #020617 100%);
+        border-radius: 20px;
+        padding: 14px;
+        box-shadow: 0 18px 44px rgba(2, 6, 23, 0.6);
+        user-select: none;
+        position: relative;
+        overflow: hidden;
+      }
+      .jma2-gs-root.fever-mode {
+        box-shadow: 0 0 0 3px #fbbf24, 0 0 36px rgba(251, 191, 36, 0.58);
+      }
+      .jma2-gs-hud {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        background: rgba(15, 23, 42, 0.82);
+        border: 1px solid var(--gs-border);
+        border-radius: 14px;
+        padding: 10px 14px;
+        margin-bottom: 12px;
+      }
+      .jma2-gs-hud-group {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        flex-wrap: wrap;
+      }
+      .jma2-gs-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 5px 12px;
+        border-radius: 999px;
+        font-weight: 800;
+        font-size: 0.92rem;
+        background: rgba(30, 41, 59, 0.85);
+        border: 1px solid rgba(148, 163, 184, 0.28);
+      }
+      .jma2-gs-pill.score {
+        background: linear-gradient(135deg, rgba(245, 158, 11, 0.25), rgba(234, 179, 8, 0.14));
+        border-color: rgba(251, 191, 36, 0.55);
+        color: #fde68a;
+      }
+      .jma2-gs-pill.combo {
+        background: rgba(6, 182, 212, 0.22);
+        border-color: rgba(34, 211, 238, 0.5);
+        color: #a5f3fc;
+      }
+      .jma2-gs-pill.combo.fever {
+        background: linear-gradient(135deg, #f97316, #eab308, #ec4899);
+        border-color: #fef08a;
+        color: #fff;
+        box-shadow: 0 0 18px rgba(251, 191, 36, 0.72);
+        animation: jma2GsPulse 0.7s infinite alternate;
+      }
+      @keyframes jma2GsPulse {
+        from { transform: scale(1); }
+        to { transform: scale(1.07); }
+      }
+      .jma2-gs-progress-bar {
+        width: 90px;
+        height: 8px;
+        background: rgba(148, 163, 184, 0.25);
+        border-radius: 999px;
+        overflow: hidden;
+      }
+      .jma2-gs-progress-fill {
+        height: 100%;
+        background: linear-gradient(90deg, #22d3ee, #f472b6);
+        border-radius: 999px;
+        transition: width 0.35s ease;
+      }
+      .jma2-gs-btn-sm {
+        border: 1px solid rgba(56, 189, 248, 0.35);
+        background: rgba(30, 41, 59, 0.9);
+        color: #f8fafc;
+        border-radius: 10px;
+        padding: 6px 12px;
+        font-weight: 700;
+        font-size: 0.86rem;
+        cursor: pointer;
+        transition: transform 0.12s ease, background 0.15s ease;
+      }
+      .jma2-gs-btn-sm:hover {
+        background: rgba(51, 65, 85, 0.98);
+        transform: translateY(-1px);
+      }
+      .jma2-gs-btn-sm.hint { border-color: rgba(250, 204, 21, 0.55); color: #fef08a; }
+      .jma2-gs-btn-sm.finish { border-color: rgba(52, 211, 153, 0.55); color: #a7f3d0; }
+      .jma2-gs-btn-sm.exit { border-color: rgba(248, 113, 113, 0.45); color: #fecaca; }
+
+      .jma2-gs-layout {
+        display: grid;
+        grid-template-columns: minmax(320px, 1.15fr) minmax(300px, 0.95fr);
+        gap: 14px;
+        align-items: stretch;
+      }
+      @media (max-width: 860px) {
+        .jma2-gs-layout {
+          grid-template-columns: 1fr;
+        }
+      }
+      .jma2-gs-canvas-wrap {
+        position: relative;
+        background: #030712;
+        border-radius: 16px;
+        border: 2px solid rgba(34, 211, 238, 0.45);
+        box-shadow: inset 0 0 28px rgba(6, 182, 212, 0.18);
+        overflow: hidden;
+        min-height: 430px;
+        height: 470px;
+      }
+      .jma2-gs-canvas-wrap canvas {
+        width: 100%;
+        height: 100%;
+        display: block;
+      }
+      .jma2-gs-hud-overlay {
+        position: absolute;
+        top: 10px;
+        left: 10px;
+        right: 10px;
+        display: flex;
+        justify-content: space-between;
+        align-items: flex-start;
+        pointer-events: none;
+        gap: 8px;
+      }
+      .jma2-gs-badge {
+        background: rgba(2, 6, 23, 0.8);
+        border: 1px solid rgba(34, 211, 238, 0.45);
+        border-radius: 999px;
+        padding: 4px 11px;
+        font-size: 0.76rem;
+        font-weight: 800;
+        color: #67e8f9;
+      }
+      .jma2-gs-shots-badge {
+        background: rgba(2, 6, 23, 0.82);
+        border: 1px solid rgba(244, 114, 182, 0.5);
+        border-radius: 999px;
+        padding: 4px 11px;
+        font-size: 0.76rem;
+        font-weight: 800;
+        color: #fbcfe8;
+      }
+
+      .jma2-gs-panel {
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+      }
+      .jma2-gs-buddy {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        background: rgba(15, 23, 42, 0.8);
+        border: 1px solid var(--gs-border);
+        border-radius: 14px;
+        padding: 9px 12px;
+      }
+      .jma2-gs-avatar {
+        width: 44px;
+        height: 44px;
+        border-radius: 50%;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 1.55rem;
+        flex-shrink: 0;
+        border: 2px solid rgba(255, 255, 255, 0.35);
+      }
+      .jma2-gs-bubble {
+        background: rgba(30, 41, 59, 0.92);
+        border: 1px solid rgba(34, 211, 238, 0.35);
+        border-radius: 12px;
+        padding: 7px 11px;
+        font-size: 0.87rem;
+        line-height: 1.4;
+        color: #e2e8f0;
+        flex: 1;
+      }
+      .jma2-gs-bubble strong { color: #67e8f9; }
+
+      .jma2-gs-aim-card {
+        background: linear-gradient(145deg, rgba(15, 23, 42, 0.95), rgba(8, 47, 73, 0.65));
+        border: 2px solid rgba(34, 211, 238, 0.58);
+        border-radius: 16px;
+        padding: 12px 14px;
+        text-align: center;
+      }
+      .jma2-gs-aim-meta {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        margin-bottom: 6px;
+        font-size: 0.78rem;
+        color: #94a3b8;
+      }
+      .jma2-gs-topic {
+        background: rgba(34, 211, 238, 0.2);
+        color: #67e8f9;
+        padding: 2px 10px;
+        border-radius: 999px;
+        font-weight: 800;
+      }
+      .jma2-gs-aim-eq {
+        font-size: 1.75rem;
+        font-weight: 900;
+        color: #22d3ee;
+        text-shadow: 0 0 18px rgba(34, 211, 238, 0.55);
+        letter-spacing: 0.03em;
+        margin: 4px 0;
+      }
+      .jma2-gs-targets-list {
+        font-size: 0.84rem;
+        color: #fde68a;
+        font-weight: 700;
+      }
+
+      .jma2-gs-hint-box {
+        background: rgba(250, 204, 21, 0.14);
+        border: 1px solid rgba(250, 204, 21, 0.5);
+        color: #fef08a;
+        border-radius: 12px;
+        padding: 8px 12px;
+        font-size: 0.85rem;
+        line-height: 1.45;
+        display: none;
+      }
+      .jma2-gs-hint-box.visible { display: block; }
+
+      .jma2-gs-coach-box {
+        background: rgba(244, 114, 182, 0.18);
+        border: 2px solid #f472b6;
+        color: #fce7f3;
+        border-radius: 12px;
+        padding: 9px 12px;
+        font-size: 0.87rem;
+        font-weight: 700;
+        line-height: 1.45;
+        display: none;
+      }
+      .jma2-gs-coach-box.visible { display: block; }
+      .jma2-gs-coach-actions {
+        margin-top: 7px;
+        display: flex;
+        justify-content: flex-end;
+      }
+      .jma2-gs-giveup-btn {
+        border: 1px solid rgba(251, 191, 36, 0.55);
+        background: rgba(15, 23, 42, 0.8);
+        color: #fde68a;
+        border-radius: 8px;
+        padding: 4px 10px;
+        font-size: 0.78rem;
+        font-weight: 800;
+        cursor: pointer;
+      }
+
+      .jma2-gs-console {
+        background: var(--gs-card);
+        border: 1px solid var(--gs-border);
+        border-radius: 16px;
+        padding: 12px;
+        display: flex;
+        flex-direction: column;
+        gap: 11px;
+      }
+      .jma2-gs-dial-block {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+      }
+      .jma2-gs-dial-header {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        font-size: 0.8rem;
+        font-weight: 800;
+        color: #cbd5e1;
+      }
+      .jma2-gs-dial-row {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+      }
+      .jma2-gs-step-btn {
+        border: 1px solid rgba(34, 211, 238, 0.45);
+        background: rgba(30, 41, 59, 0.95);
+        color: #67e8f9;
+        border-radius: 10px;
+        width: 34px;
+        height: 36px;
+        font-size: 0.95rem;
+        font-weight: 900;
+        cursor: pointer;
+        flex-shrink: 0;
+        transition: background 0.12s ease, transform 0.1s ease;
+      }
+      .jma2-gs-step-btn:hover:not(:disabled) {
+        background: rgba(8, 145, 178, 0.55);
+        transform: scale(1.06);
+      }
+      .jma2-gs-step-btn:disabled {
+        opacity: 0.4;
+        cursor: not-allowed;
+      }
+      .jma2-gs-opt-strip {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 5px;
+        flex: 1;
+        justify-content: center;
+      }
+      .jma2-gs-opt-btn {
+        border: 1px solid rgba(148, 163, 184, 0.35);
+        background: rgba(15, 23, 42, 0.9);
+        color: #cbd5e1;
+        border-radius: 9px;
+        padding: 6px 9px;
+        min-width: 38px;
+        font-size: 0.86rem;
+        font-weight: 800;
+        cursor: pointer;
+        transition: all 0.12s ease;
+      }
+      .jma2-gs-opt-btn:hover:not(:disabled) {
+        border-color: #38bdf8;
+        color: #fff;
+      }
+      .jma2-gs-opt-btn.selected {
+        background: linear-gradient(135deg, #06b6d4, #2563eb);
+        border-color: #a5f3fc;
+        color: #fff;
+        box-shadow: 0 0 12px rgba(34, 211, 238, 0.55);
+        transform: translateY(-1px);
+      }
+      .jma2-gs-opt-btn.selected-b {
+        background: linear-gradient(135deg, #ec4899, #8b5cf6);
+        border-color: #fbcfe8;
+        color: #fff;
+        box-shadow: 0 0 12px rgba(236, 72, 153, 0.55);
+        transform: translateY(-1px);
+      }
+      .jma2-gs-fixed-b {
+        text-align: center;
+        padding: 7px 10px;
+        border-radius: 10px;
+        background: rgba(30, 41, 59, 0.55);
+        border: 1px dashed rgba(148, 163, 184, 0.35);
+        font-size: 0.82rem;
+        color: #94a3b8;
+      }
+
+      .jma2-gs-fire-btn {
+        width: 100%;
+        border: none;
+        border-radius: 14px;
+        padding: 13px 16px;
+        font-size: 1.12rem;
+        font-weight: 900;
+        color: #fff;
+        background: linear-gradient(135deg, #f97316 0%, #ef4444 50%, #ec4899 100%);
+        box-shadow: 0 6px 22px rgba(239, 68, 68, 0.45);
+        cursor: pointer;
+        letter-spacing: 0.04em;
+        transition: transform 0.12s ease, filter 0.15s ease;
+      }
+      .jma2-gs-fire-btn:hover:not(:disabled) {
+        transform: translateY(-2px);
+        filter: brightness(1.08);
+      }
+      .jma2-gs-fire-btn:disabled {
+        opacity: 0.5;
+        cursor: not-allowed;
+      }
+
+      .jma2-gs-feedback {
+        border-radius: 14px;
+        padding: 12px 14px;
+        display: none;
+      }
+      .jma2-gs-feedback.visible { display: block; }
+      .jma2-gs-feedback.ok {
+        background: rgba(22, 163, 74, 0.22);
+        border: 2px solid #4ade80;
+      }
+      .jma2-gs-feedback.ng {
+        background: rgba(245, 158, 11, 0.18);
+        border: 2px solid #fbbf24;
+      }
+      .jma2-gs-feedback-title {
+        font-weight: 900;
+        font-size: 1rem;
+        margin-bottom: 5px;
+      }
+      .jma2-gs-feedback-body {
+        font-size: 0.86rem;
+        line-height: 1.5;
+        color: #e2e8f0;
+        margin-bottom: 10px;
+      }
+      .jma2-gs-next-btn {
+        width: 100%;
+        border: none;
+        border-radius: 11px;
+        padding: 10px 14px;
+        font-weight: 900;
+        font-size: 0.96rem;
+        background: linear-gradient(135deg, #06b6d4, #6366f1);
+        color: #fff;
+        cursor: pointer;
+      }
+    `;
+    document.head.appendChild(style);
+  }
+
+  function escapeHtml(str) {
+    return String(str == null ? '' : str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function drawRoundRect(ctx, x, y, w, h, r) {
+    const rad = Math.min(r, w / 2, h / 2);
+    ctx.beginPath();
+    ctx.moveTo(x + rad, y);
+    ctx.arcTo(x + w, y, x + w, y + h, rad);
+    ctx.arcTo(x + w, y + h, x, y + h, rad);
+    ctx.arcTo(x, y + h, x, y, rad);
+    ctx.arcTo(x, y, x + w, y, rad);
+    ctx.closePath();
+  }
+
+  function approxEq(a, b) {
+    return Math.abs(Number(a) - Number(b)) < 1e-6;
+  }
+
+  function formatNum(v) {
+    const n = Number(v);
+    if (Number.isInteger(n)) return String(n);
+    return String(Math.round(n * 100) / 100);
+  }
+
+  function formatDialLabel(v) {
+    const n = Number(v);
+    if (approxEq(n, 0.5)) return '0.5';
+    if (approxEq(n, -0.5)) return '-0.5';
+    if (n > 0) return `+${formatNum(n)}`;
+    return formatNum(n);
+  }
+
+  function formatFuncFormula(funcType, a, b) {
+    const aNum = Number(a);
+    const bNum = Number(b);
+    if (funcType === 'quadratic') {
+      if (approxEq(aNum, 0)) return 'y = 0';
+      if (approxEq(aNum, 1)) return 'y = x²';
+      if (approxEq(aNum, -1)) return 'y = -x²';
+      return `y = ${formatNum(aNum)}x²`;
+    }
+    if (funcType === 'proportion') {
+      if (approxEq(aNum, 0)) return 'y = 0';
+      if (approxEq(aNum, 1)) return 'y = x';
+      if (approxEq(aNum, -1)) return 'y = -x';
+      return `y = ${formatNum(aNum)}x`;
+    }
+    // linear
+    let termA = '';
+    if (!approxEq(aNum, 0)) {
+      if (approxEq(aNum, 1)) termA = 'x';
+      else if (approxEq(aNum, -1)) termA = '-x';
+      else termA = `${formatNum(aNum)}x`;
+    }
+    let termB = '';
+    if (!approxEq(bNum, 0)) {
+      if (termA) {
+        termB = bNum > 0 ? ` + ${formatNum(bNum)}` : ` - ${formatNum(Math.abs(bNum))}`;
+      } else {
+        termB = formatNum(bNum);
+      }
+    }
+    if (!termA && !termB) return 'y = 0';
+    return `y = ${termA}${termB}`;
+  }
+
+  function evalFunc(funcType, a, b, x) {
+    if (funcType === 'quadratic') return a * x * x;
+    if (funcType === 'proportion') return a * x;
+    return a * x + b;
+  }
+
+  function buildFallbackProblems() {
+    return [
+      {
+        id: 'gs_fb_1',
+        topic: '比例のグラフ y = ax',
+        func_type: 'proportion',
+        target_a: 2,
+        target_b: 0,
+        targets: [[1, 2], [2, 4], [-2, -4]],
+        equation_display: '$y = 2x$',
+        a_options: [-3, -2, -1, 1, 2, 3],
+        b_options: [0],
+        prompt: '原点を通る比例レーザーで UFO を全部撃ちぬけ！',
+        hint: 'x が 1 増えると y がいくつ増えるか見てみよう！（a = y ÷ x）',
+        explanation: '点 (1, 2) を通る比例なので a = 2 ÷ 1 = 2。式は y = 2x だよ！',
+        expected: 'y = 2x'
+      },
+      {
+        id: 'gs_fb_2',
+        topic: '一次関数のグラフ y = ax + b',
+        func_type: 'linear',
+        target_a: 1,
+        target_b: -2,
+        targets: [[0, -2], [2, 0], [4, 2]],
+        equation_display: '$y = x - 2$',
+        a_options: [-2, -1, 0.5, 1, 2],
+        b_options: [-4, -3, -2, -1, 0, 1, 2, 3],
+        prompt: '傾き a と 切片 b を合わせてレーザー発射！',
+        hint: 'まず y 軸（x = 0）とぶつかる高さが切片 b だよ！',
+        explanation: 'y 軸との交点が (0, -2) だから切片 b = -2。右に1進むと上に1上がるので傾き a = 1！',
+        expected: 'y = x - 2'
+      },
+      {
+        id: 'gs_fb_3',
+        topic: '放物線レーザー y = ax²',
+        func_type: 'quadratic',
+        target_a: 0.5,
+        target_b: 0,
+        targets: [[-2, 2], [0, 0], [2, 2]],
+        equation_display: '$y = 0.5x^2$',
+        a_options: [-2, -1, -0.5, 0.5, 1, 2],
+        b_options: [0],
+        prompt: '放物線エネルギービームで左右対称の UFO を貫け！',
+        hint: '上に開く放物線だよ！点 (2, 2) を y = ax² に代入してみよう！',
+        explanation: 'y = ax² に (2, 2) を代入すると 2 = 4a より a = 0.5（1/2）になるよ！',
+        expected: 'y = 0.5x²'
+      }
+    ];
+  }
+
+  function normalizeProblem(raw, idx) {
+    const p = raw || {};
+    const funcType = (p.func_type === 'linear' || p.func_type === 'quadratic' || p.func_type === 'proportion')
+      ? p.func_type
+      : 'linear';
+    const targetA = Number.isFinite(Number(p.target_a)) ? Number(p.target_a) : 1;
+    const targetB = funcType === 'linear' && Number.isFinite(Number(p.target_b)) ? Number(p.target_b) : 0;
+
+    let aOpts = Array.isArray(p.a_options) ? p.a_options.map(Number).filter(Number.isFinite) : [-2, -1, -0.5, 0.5, 1, 2];
+    if (!aOpts.some((v) => approxEq(v, targetA))) aOpts.push(targetA);
+    aOpts = Array.from(new Set(aOpts)).sort((x, y) => x - y);
+
+    let bOpts = Array.isArray(p.b_options) ? p.b_options.map(Number).filter(Number.isFinite) : [-4, -3, -2, -1, 0, 1, 2, 3, 4];
+    if (funcType !== 'linear') {
+      bOpts = [0];
+    } else {
+      if (!bOpts.some((v) => approxEq(v, targetB))) bOpts.push(targetB);
+      bOpts = Array.from(new Set(bOpts)).sort((x, y) => x - y);
+    }
+
+    let targets = Array.isArray(p.targets)
+      ? p.targets.filter((t) => Array.isArray(t) && t.length >= 2).map((t) => [Number(t[0]), Number(t[1])])
+      : [];
+    if (targets.length === 0) {
+      for (const tx of [-2, 1, 2]) {
+        const ty = evalFunc(funcType, targetA, targetB, tx);
+        if (Math.abs(ty) <= 6) targets.push([tx, ty]);
+      }
+    }
+
+    const eqPlain = formatFuncFormula(funcType, targetA, targetB);
+    return {
+      id: p.id || `gs_${idx}_${Date.now()}`,
+      topic: p.topic || (funcType === 'quadratic' ? '放物線 y = ax²' : funcType === 'proportion' ? '比例 y = ax' : '一次関数 y = ax + b'),
+      func_type: funcType,
+      target_a: targetA,
+      target_b: targetB,
+      targets,
+      equation_display: p.equation_display || `$${eqPlain}$`,
+      a_options: aOpts,
+      b_options: bOpts,
+      prompt: p.prompt || 'ターゲットUFOをすべて貫通するグラフ式を合わせよう！',
+      hint: p.hint || (funcType === 'linear' ? 'まず y 軸と交わる点（切片 b）と、右に1進んだときの変化（傾き a）を確認しよう！' : 'ターゲットの座標 (x, y) を式に当てはめて a を探そう！'),
+      explanation: p.explanation || `すべてのターゲットを通るグラフは ${eqPlain} だよ！`,
+      expected: p.expected != null ? String(p.expected) : eqPlain
+    };
+  }
+
+  window.MathGameGraphShooter = {
+    mount(container, config, callbacks) {
+      injectStyles();
+      const cfg = config || {};
+      const cbs = callbacks || {};
+      const mode = cfg.mode === 'endless' ? 'endless' : 'challenge';
+      const level = Number.isFinite(Number(cfg.level)) ? Number(cfg.level) : 1;
+      const gameId = cfg.gameId || 'graph_shooter';
+      const avatar = cfg.avatar || { id: 'default', name: 'グラフパイロット', icon: '🚀', color: '#06b6d4' };
+
+      const renderMath = (str) => {
+        if (typeof cfg.renderMath === 'function') {
+          try { return cfg.renderMath(String(str == null ? '' : str)); } catch (_) {}
+        }
+        return escapeHtml(String(str == null ? '' : str).replace(/\$/g, ''));
+      };
+
+      const playSfx = (name) => {
+        try {
+          if (cfg.sfx && typeof cfg.sfx.play === 'function') cfg.sfx.play(name);
+        } catch (_) {}
+      };
+
+      const rawProblems = Array.isArray(cfg.problems) && cfg.problems.length > 0
+        ? cfg.problems
+        : buildFallbackProblems();
+      const problemQueue = rawProblems.map((p, i) => normalizeProblem(p, i));
+
+      let destroyed = false;
+      let rafId = null;
+      const activeTimers = new Set();
+
+      function safeTimeout(fn, ms) {
+        const id = window.setTimeout(() => {
+          activeTimers.delete(id);
+          if (!destroyed) fn();
+        }, ms);
+        activeTimers.add(id);
+        return id;
+      }
+
+      // Game State
+      let currentIdx = 0;
+      let score = 0;
+      let combo = 0;
+      let maxCombo = 0;
+      let correctCount = 0;
+      let totalCount = 0;
+      let lives = 3;
+      const mistakes = [];
+      let fetchingMore = false;
+      let awaitingNext = false;
+      let firing = false;
+      let shotsLeft = 2;
+      let showSolutionCurve = false;
+
+      // Aiming State
+      let currentProblem = problemQueue[0];
+      let aIdx = 0;
+      let bIdx = 0;
+      let targetStates = []; // { x, y, destroyed, hitAnim, wiggle }
+
+      // Laser & VFX State
+      let laserActive = false;
+      let laserProgress = 0; // 0..1 sweeps x from -6.5 to +6.5
+      let laserFade = 0;
+      let laserA = 1;
+      let laserB = 0;
+      let laserHitAll = false;
+      let shakeTime = 0;
+      let timeSec = 0;
+      const particles = [];
+      const shockwaves = [];
+      const floatingTexts = [];
+      const stars = Array.from({ length: 60 }, (_, i) => ({
+        x: ((i * 83 + 17) % 100) / 100,
+        y: ((i * 59 + 31) % 100) / 100,
+        r: 0.7 + (i % 3) * 0.6,
+        tw: i * 0.9
+      }));
+
+      // Build DOM
+      container.innerHTML = `
+        <div class="jma2-gs-root" id="jma2-gs-root">
+          <div class="jma2-gs-hud">
+            <div class="jma2-gs-hud-group">
+              <div class="jma2-gs-pill" id="gs-progress-pill"></div>
+              <div class="jma2-gs-progress-bar" id="gs-progress-bar">
+                <div class="jma2-gs-progress-fill" id="gs-progress-fill"></div>
+              </div>
+              <div class="jma2-gs-pill score" id="gs-score-pill">⭐ 0 pts</div>
+              <div class="jma2-gs-pill combo" id="gs-combo-pill">⚡ 0 COMBO</div>
+            </div>
+            <div class="jma2-gs-hud-group">
+              <button type="button" class="jma2-gs-btn-sm hint" id="gs-hint-btn">💡 ヒント</button>
+              <button type="button" class="jma2-gs-btn-sm finish" id="gs-finish-btn" style="display:none;">🏁 記録して終了</button>
+              <button type="button" class="jma2-gs-btn-sm exit" id="gs-exit-btn">🚪 終了</button>
+            </div>
+          </div>
+
+          <div class="jma2-gs-layout">
+            <div class="jma2-gs-canvas-wrap" id="gs-canvas-wrap">
+              <canvas id="gs-canvas"></canvas>
+              <div class="jma2-gs-hud-overlay">
+                <div class="jma2-gs-badge" id="gs-mode-badge">🌌 座標レーダー (-6..6)</div>
+                <div class="jma2-gs-shots-badge" id="gs-shots-badge">🔋 レーザー残弾: 2</div>
+              </div>
+            </div>
+
+            <div class="jma2-gs-panel">
+              <div class="jma2-gs-buddy">
+                <div class="jma2-gs-avatar" style="background:${escapeHtml(avatar.color || '#06b6d4')}">${escapeHtml(avatar.icon || '🚀')}</div>
+                <div class="jma2-gs-bubble" id="gs-bubble"><strong>${escapeHtml(avatar.name || '相棒')}</strong>：傾き a と 切片 b を合わせて UFO をレーザー撃破しよう！</div>
+              </div>
+
+              <div class="jma2-gs-aim-card">
+                <div class="jma2-gs-aim-meta">
+                  <span class="jma2-gs-topic" id="gs-topic"></span>
+                  <span id="gs-func-kind"></span>
+                </div>
+                <div class="jma2-gs-aim-eq" id="gs-aim-eq">照準: y = x</div>
+                <div class="jma2-gs-targets-list" id="gs-targets-list"></div>
+              </div>
+
+              <div class="jma2-gs-hint-box" id="gs-hint-box"></div>
+
+              <div class="jma2-gs-coach-box" id="gs-coach-box">
+                <div id="gs-coach-text"></div>
+                <div class="jma2-gs-coach-actions">
+                  <button type="button" class="jma2-gs-giveup-btn" id="gs-giveup-btn">💡 答えを見て次へ</button>
+                </div>
+              </div>
+
+              <div class="jma2-gs-console">
+                <div class="jma2-gs-dial-block">
+                  <div class="jma2-gs-dial-header">
+                    <span id="gs-a-label">🎛️ 傾き a ダイヤル（A / D キー）</span>
+                    <span id="gs-a-val" style="color:#67e8f9;">a = 1</span>
+                  </div>
+                  <div class="jma2-gs-dial-row">
+                    <button type="button" class="jma2-gs-step-btn" id="gs-a-prev">◀</button>
+                    <div class="jma2-gs-opt-strip" id="gs-a-opts"></div>
+                    <button type="button" class="jma2-gs-step-btn" id="gs-a-next">▶</button>
+                  </div>
+                </div>
+
+                <div class="jma2-gs-dial-block" id="gs-b-block">
+                  <div class="jma2-gs-dial-header">
+                    <span>🎛️ 切片 b ダイヤル（W / S キー）</span>
+                    <span id="gs-b-val" style="color:#f472b6;">b = 0</span>
+                  </div>
+                  <div class="jma2-gs-dial-row" id="gs-b-row">
+                    <button type="button" class="jma2-gs-step-btn" id="gs-b-prev">◀</button>
+                    <div class="jma2-gs-opt-strip" id="gs-b-opts"></div>
+                    <button type="button" class="jma2-gs-step-btn" id="gs-b-next">▶</button>
+                  </div>
+                  <div class="jma2-gs-fixed-b" id="gs-b-fixed" style="display:none;">
+                    ✨ このグラフは原点 (0, 0) を通るので切片 b = 0 で固定だよ！
+                  </div>
+                </div>
+
+                <button type="button" class="jma2-gs-fire-btn" id="gs-fire-btn">🔥 レーザー発射！（Space）</button>
+              </div>
+
+              <div class="jma2-gs-feedback" id="gs-feedback">
+                <div class="jma2-gs-feedback-title" id="gs-feedback-title"></div>
+                <div class="jma2-gs-feedback-body" id="gs-feedback-body"></div>
+                <button type="button" class="jma2-gs-next-btn" id="gs-next-btn">▶ 次の問題へ (Enter)</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      `;
+
+      const rootEl = container.querySelector('#jma2-gs-root');
+      const canvasWrap = container.querySelector('#gs-canvas-wrap');
+      const canvas = container.querySelector('#gs-canvas');
+      const ctx = canvas.getContext('2d');
+      const progressPill = container.querySelector('#gs-progress-pill');
+      const progressBar = container.querySelector('#gs-progress-bar');
+      const progressFill = container.querySelector('#gs-progress-fill');
+      const scorePill = container.querySelector('#gs-score-pill');
+      const comboPill = container.querySelector('#gs-combo-pill');
+      const hintBtn = container.querySelector('#gs-hint-btn');
+      const finishBtn = container.querySelector('#gs-finish-btn');
+      const exitBtn = container.querySelector('#gs-exit-btn');
+      const shotsBadge = container.querySelector('#gs-shots-badge');
+      const bubbleEl = container.querySelector('#gs-bubble');
+      const topicEl = container.querySelector('#gs-topic');
+      const funcKindEl = container.querySelector('#gs-func-kind');
+      const aimEqEl = container.querySelector('#gs-aim-eq');
+      const targetsListEl = container.querySelector('#gs-targets-list');
+      const hintBoxEl = container.querySelector('#gs-hint-box');
+      const coachBoxEl = container.querySelector('#gs-coach-box');
+      const coachTextEl = container.querySelector('#gs-coach-text');
+      const giveupBtn = container.querySelector('#gs-giveup-btn');
+      const aLabelEl = container.querySelector('#gs-a-label');
+      const aValEl = container.querySelector('#gs-a-val');
+      const aPrevBtn = container.querySelector('#gs-a-prev');
+      const aNextBtn = container.querySelector('#gs-a-next');
+      const aOptsEl = container.querySelector('#gs-a-opts');
+      const bValEl = container.querySelector('#gs-b-val');
+      const bRowEl = container.querySelector('#gs-b-row');
+      const bFixedEl = container.querySelector('#gs-b-fixed');
+      const bPrevBtn = container.querySelector('#gs-b-prev');
+      const bNextBtn = container.querySelector('#gs-b-next');
+      const bOptsEl = container.querySelector('#gs-b-opts');
+      const fireBtn = container.querySelector('#gs-fire-btn');
+      const feedbackEl = container.querySelector('#gs-feedback');
+      const feedbackTitleEl = container.querySelector('#gs-feedback-title');
+      const feedbackBodyEl = container.querySelector('#gs-feedback-body');
+      const nextBtn = container.querySelector('#gs-next-btn');
+
+      function getCurrentA() {
+        return currentProblem.a_options[aIdx] ?? 1;
+      }
+      function getCurrentB() {
+        return currentProblem.func_type === 'linear' ? (currentProblem.b_options[bIdx] ?? 0) : 0;
+      }
+
+      function setBuddyMessage(msg) {
+        bubbleEl.innerHTML = `<strong>${escapeHtml(avatar.name || '相棒')}</strong>：${escapeHtml(msg)}`;
+      }
+
+      function updateHud() {
+        if (mode === 'challenge') {
+          const total = problemQueue.length;
+          const shown = Math.min(currentIdx + 1, total);
+          progressPill.textContent = `問題 ${shown} / ${total}`;
+          progressBar.style.display = 'block';
+          progressFill.style.width = `${Math.round((totalCount / Math.max(1, total)) * 100)}%`;
+          finishBtn.style.display = 'none';
+        } else {
+          const hearts = '❤️'.repeat(Math.max(0, lives)) + '🖤'.repeat(Math.max(0, 3 - lives));
+          progressPill.textContent = `${hearts}  クリア ${correctCount}問`;
+          progressBar.style.display = 'none';
+          finishBtn.style.display = totalCount > 0 ? 'inline-block' : 'none';
+        }
+        scorePill.textContent = `⭐ ${score} pts`;
+        shotsBadge.textContent = `🔋 残弾: ${'⚡'.repeat(Math.max(0, shotsLeft)) || '0'}`;
+        if (combo >= 3) {
+          comboPill.textContent = `🔥 FEVER ×2 (${combo}連続!)`;
+          comboPill.classList.add('fever');
+          rootEl.classList.add('fever-mode');
+        } else {
+          comboPill.textContent = `⚡ ${combo} COMBO`;
+          comboPill.classList.remove('fever');
+          rootEl.classList.remove('fever-mode');
+        }
+      }
+
+      function updateAimUI() {
+        const a = getCurrentA();
+        const b = getCurrentB();
+        aimEqEl.textContent = `照準: ${formatFuncFormula(currentProblem.func_type, a, b)}`;
+        aValEl.textContent = `a = ${formatNum(a)}`;
+        bValEl.textContent = `b = ${formatNum(b)}`;
+
+        const aBtns = aOptsEl.querySelectorAll('button');
+        aBtns.forEach((btn, i) => btn.classList.toggle('selected', i === aIdx));
+        aPrevBtn.disabled = firing || awaitingNext || aIdx <= 0;
+        aNextBtn.disabled = firing || awaitingNext || aIdx >= currentProblem.a_options.length - 1;
+
+        if (currentProblem.func_type === 'linear') {
+          const bBtns = bOptsEl.querySelectorAll('button');
+          bBtns.forEach((btn, i) => btn.classList.toggle('selected-b', i === bIdx));
+          bPrevBtn.disabled = firing || awaitingNext || bIdx <= 0;
+          bNextBtn.disabled = firing || awaitingNext || bIdx >= currentProblem.b_options.length - 1;
+        }
+      }
+
+      function setConsoleDisabled(disabled) {
+        aOptsEl.querySelectorAll('button').forEach((b) => { b.disabled = disabled; });
+        bOptsEl.querySelectorAll('button').forEach((b) => { b.disabled = disabled; });
+        aPrevBtn.disabled = disabled || aIdx <= 0;
+        aNextBtn.disabled = disabled || aIdx >= currentProblem.a_options.length - 1;
+        bPrevBtn.disabled = disabled || bIdx <= 0;
+        bNextBtn.disabled = disabled || bIdx >= currentProblem.b_options.length - 1;
+        fireBtn.disabled = disabled;
+      }
+
+      function buildDials() {
+        aLabelEl.textContent = currentProblem.func_type === 'quadratic'
+          ? '🎛️ 開き係数 a ダイヤル（A / D キー）'
+          : '🎛️ 傾き a ダイヤル（A / D キー）';
+
+        aOptsEl.innerHTML = '';
+        currentProblem.a_options.forEach((val, idx) => {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'jma2-gs-opt-btn';
+          btn.textContent = formatDialLabel(val);
+          btn.addEventListener('click', () => {
+            if (firing || awaitingNext) return;
+            aIdx = idx;
+            playSfx('move');
+            updateAimUI();
+          });
+          aOptsEl.appendChild(btn);
+        });
+
+        if (currentProblem.func_type === 'linear') {
+          bRowEl.style.display = 'flex';
+          bFixedEl.style.display = 'none';
+          bOptsEl.innerHTML = '';
+          currentProblem.b_options.forEach((val, idx) => {
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'jma2-gs-opt-btn';
+            btn.textContent = formatDialLabel(val);
+            btn.addEventListener('click', () => {
+              if (firing || awaitingNext) return;
+              bIdx = idx;
+              playSfx('move');
+              updateAimUI();
+            });
+            bOptsEl.appendChild(btn);
+          });
+        } else {
+          bRowEl.style.display = 'none';
+          bFixedEl.style.display = 'block';
+        }
+      }
+
+      function buildSmartAdvice(a, b) {
+        const ta = currentProblem.target_a;
+        const tb = currentProblem.target_b;
+        const ft = currentProblem.func_type;
+
+        if (ft === 'linear') {
+          if (approxEq(a, ta) && !approxEq(b, tb)) {
+            const diff = tb - b;
+            return `傾き a = ${formatNum(a)} はピッタリ！あとは切片 b を ${Math.abs(diff)} つ${diff > 0 ? '上げて' : '下げて'}みよう！`;
+          }
+          if (!approxEq(a, ta) && approxEq(b, tb)) {
+            if (a * ta < 0) {
+              return `切片 b = ${formatNum(b)} はバッチリ！傾き a の符号が逆だよ（${ta > 0 ? '右上がり → プラス' : '右下がり → マイナス'}）！`;
+            }
+            return `切片 b = ${formatNum(b)} はバッチリ！傾き a をもう少し${ta > a ? '大きく（急に）' : '小さく（ゆるく）'}してみよう！`;
+          }
+          if (a * ta < 0) {
+            return `グラフの向きが逆かも！右上がりなら a > 0、右下がりなら a < 0。まず y 軸の高さ（切片 b = ${formatNum(tb)} あたり）をチェックしよう！`;
+          }
+          const bDir = tb > b ? '上げる' : '下げる';
+          return `おしい！まずは y 軸と交わる高さ（切片 b）を${bDir}方向へ調整して、傾き a も合わせてみよう！`;
+        }
+
+        if (ft === 'quadratic') {
+          if (a * ta < 0) {
+            return `放物線の開き向きが逆だよ！${ta > 0 ? '上に開く（U字）だから a はプラス' : '下に開く（山型）だから a はマイナス'}にしよう！`;
+          }
+          const sample = currentProblem.targets[0];
+          if (sample) {
+            return `おしい！放物線の開き具合をもう一段階${Math.abs(ta) > Math.abs(a) ? 'せまく（|a|を大きく）' : 'ひろく（|a|を小さく）'}してみよう！点 (${sample[0]}, ${sample[1]}) を通るよ！`;
+          }
+          return 'おしい！係数 a の大きさを調整して、ターゲットを通り抜ける放物線を作ろう！';
+        }
+
+        // proportion
+        if (a * ta < 0) {
+          return `直線の向きが逆だよ！${ta > 0 ? '右上がりだから a > 0' : '右下がりだから a < 0'} にしよう！`;
+        }
+        const sample = currentProblem.targets.find((t) => t[0] !== 0);
+        if (sample) {
+          return `おしい！原点と点 (${sample[0]}, ${sample[1]}) を結ぶ直線だよ。a = y ÷ x を計算してみよう！`;
+        }
+        return 'おしい！傾き a をもう1ステップ調整してみよう！';
+      }
+
+      function spawnExplosion(px, py, count, colors) {
+        shockwaves.push({ x: px, y: py, r: 6, maxR: 58, life: 0.45, maxLife: 0.45, color: colors[0] });
+        for (let i = 0; i < count; i++) {
+          const ang = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.4;
+          const sp = 75 + Math.random() * 210;
+          particles.push({
+            x: px,
+            y: py,
+            vx: Math.cos(ang) * sp,
+            vy: Math.sin(ang) * sp,
+            r: 2.5 + Math.random() * 4.5,
+            color: colors[Math.floor(Math.random() * colors.length)],
+            life: 0.65 + Math.random() * 0.45,
+            maxLife: 1.1
+          });
+        }
+      }
+
+      function spawnFloatingText(x, y, text, color) {
+        floatingTexts.push({ x, y, text, color, life: 1.25, maxLife: 1.25 });
+      }
+
+      function fireLaser() {
+        if (firing || awaitingNext) return;
+        firing = true;
+        setConsoleDisabled(true);
+        coachBoxEl.classList.remove('visible');
+
+        laserA = getCurrentA();
+        laserB = getCurrentB();
+        laserActive = true;
+        laserProgress = 0;
+        laserFade = 1;
+        playSfx('laser');
+
+        // Reset target hit flags for this shot
+        targetStates.forEach((t) => {
+          t.willHit = Math.abs(evalFunc(currentProblem.func_type, laserA, laserB, t.x) - t.y) < 0.08;
+          t.destroyed = false;
+          t.hitTriggered = false;
+          t.wiggle = 0;
+        });
+        laserHitAll = targetStates.length > 0 && targetStates.every((t) => t.willHit);
+
+        safeTimeout(() => {
+          resolveShot();
+        }, 680);
+      }
+
+      function resolveShot() {
+        if (laserHitAll) {
+          const firstTry = shotsLeft === 2;
+          totalCount += 1;
+          correctCount += 1;
+          if (firstTry) {
+            combo += 1;
+            if (combo > maxCombo) maxCombo = combo;
+          } else {
+            combo = 1;
+            if (combo > maxCombo) maxCombo = combo;
+          }
+          const mult = combo >= 3 ? 2 : 1;
+          const gained = ((firstTry ? 120 : 80) + Math.min(100, (combo - 1) * 20)) * mult;
+          score += gained;
+          shakeTime = 0.25;
+
+          if (combo === 3) {
+            playSfx('fever');
+            setBuddyMessage('全UFO一撃撃破！！🔥FEVER×2 レーザーモード突入だよ！！');
+          } else if (combo > 3) {
+            playSfx('combo');
+            setBuddyMessage(`${combo}連続撃破！宇宙一のグラフスナイパーだね！✨`);
+          } else {
+            playSfx('correct');
+            setBuddyMessage('ズバッと全ターゲット貫通！！完璧な照準だよ！🚀');
+          }
+
+          spawnFloatingText(cssWidth / 2, cssHeight * 0.22, `ALL HIT! +${gained}${mult === 2 ? ' FEVER!' : ''}`, mult === 2 ? '#fde047' : '#4ade80');
+
+          feedbackEl.className = 'jma2-gs-feedback visible ok';
+          feedbackTitleEl.textContent = `💥 全UFO撃破！ ${formatFuncFormula(currentProblem.func_type, currentProblem.target_a, currentProblem.target_b)}（+${gained} pts）`;
+          feedbackBodyEl.innerHTML = renderMath(currentProblem.explanation);
+          nextBtn.textContent = mode === 'challenge' && currentIdx + 1 >= problemQueue.length
+            ? '🏆 結果を見る (Enter)'
+            : '▶ 次の問題へ (Enter)';
+          awaitingNext = true;
+          firing = false;
+          updateHud();
+
+          const thisIdx = currentIdx;
+          safeTimeout(() => {
+            if (awaitingNext && currentIdx === thisIdx) advanceNext();
+          }, 1550);
+        } else {
+          // Missed at least one UFO
+          shotsLeft -= 1;
+          combo = 0;
+          playSfx('wrong');
+          targetStates.forEach((t) => {
+            if (!t.willHit) t.wiggle = 0.65;
+          });
+          updateHud();
+
+          const advice = buildSmartAdvice(laserA, laserB);
+          if (shotsLeft > 0) {
+            firing = false;
+            setConsoleDisabled(false);
+            updateAimUI();
+            coachTextEl.textContent = `📡 レーダー分析：${advice}（リトライショット 残り1発！）`;
+            coachBoxEl.classList.add('visible');
+            setBuddyMessage(advice);
+            spawnFloatingText(cssWidth / 2, cssHeight * 0.22, 'あと少し！再照準しよう！', '#f472b6');
+          } else {
+            concludeMiss(formatFuncFormula(currentProblem.func_type, laserA, laserB));
+          }
+        }
+      }
+
+      function concludeMiss(userFormula) {
+        firing = false;
+        showSolutionCurve = true;
+        totalCount += 1;
+        combo = 0;
+        if (mode === 'endless') lives -= 1;
+
+        mistakes.push({
+          id: currentProblem.id,
+          prompt: `${currentProblem.prompt} 座標: ${currentProblem.targets.map((t) => `(${t[0]},${t[1]})`).join(', ')}`,
+          expected: currentProblem.expected,
+          user_answer: userFormula,
+          hint: currentProblem.hint,
+          explanation: currentProblem.explanation,
+          topic: currentProblem.topic
+        });
+
+        coachBoxEl.classList.remove('visible');
+        setConsoleDisabled(true);
+        const ansStr = formatFuncFormula(currentProblem.func_type, currentProblem.target_a, currentProblem.target_b);
+        setBuddyMessage(`ドンマイ！正解の軌道は金色の線「${ansStr}」だよ！形を覚えて次へ進もう✨`);
+
+        feedbackEl.className = 'jma2-gs-feedback visible ng';
+        feedbackTitleEl.textContent = `💡 おしい！正解レーザーは ${ansStr} だよ！`;
+        feedbackBodyEl.innerHTML = renderMath(currentProblem.explanation);
+        if ((mode === 'endless' && lives <= 0) || (mode === 'challenge' && currentIdx + 1 >= problemQueue.length)) {
+          nextBtn.textContent = '🏆 結果を見る (Enter)';
+        } else {
+          nextBtn.textContent = 'わかった！次の問題へ (Enter)';
+        }
+        awaitingNext = true;
+        updateHud();
+      }
+
+      function advanceNext() {
+        if (!awaitingNext) return;
+        awaitingNext = false;
+        if (mode === 'endless' && lives <= 0) {
+          finishGame();
+          return;
+        }
+        if (mode === 'challenge' && currentIdx + 1 >= problemQueue.length) {
+          finishGame();
+          return;
+        }
+        loadProblem(currentIdx + 1);
+      }
+
+      function maybeFetchMoreEndless() {
+        if (mode !== 'endless' || fetchingMore) return;
+        if (problemQueue.length - currentIdx > 3) return;
+        if (typeof cfg.fetchMoreProblems !== 'function') return;
+        fetchingMore = true;
+        Promise.resolve(cfg.fetchMoreProblems())
+          .then((more) => {
+            if (destroyed) return;
+            if (Array.isArray(more) && more.length > 0) {
+              more.forEach((p, i) => problemQueue.push(normalizeProblem(p, problemQueue.length + i)));
+            }
+          })
+          .catch(() => {})
+          .finally(() => { fetchingMore = false; });
+      }
+
+      function pickInitialDialIndices(prob) {
+        // Choose starting dial indices that are not already the exact solution
+        let initA = prob.a_options.findIndex((v) => approxEq(v, 1));
+        if (initA < 0) initA = Math.floor(prob.a_options.length / 2);
+        let initB = prob.b_options.findIndex((v) => approxEq(v, 0));
+        if (initB < 0) initB = Math.floor(prob.b_options.length / 2);
+
+        const isAlreadyExact = () =>
+          approxEq(prob.a_options[initA], prob.target_a) &&
+          (prob.func_type !== 'linear' || approxEq(prob.b_options[initB], prob.target_b));
+
+        if (isAlreadyExact()) {
+          if (prob.a_options.length > 1) {
+            initA = (initA + 1) % prob.a_options.length;
+          } else if (prob.func_type === 'linear' && prob.b_options.length > 1) {
+            initB = (initB + 1) % prob.b_options.length;
+          }
+        }
+        return { initA, initB };
+      }
+
+      function loadProblem(idx) {
+        if (idx >= problemQueue.length) {
+          if (mode === 'endless') {
+            problemQueue.push(...buildFallbackProblems().map((p, i) => ({ ...p, id: `gs_endless_${Date.now()}_${i}` })));
+          } else {
+            finishGame();
+            return;
+          }
+        }
+        currentIdx = idx;
+        currentProblem = problemQueue[currentIdx];
+        firing = false;
+        awaitingNext = false;
+        shotsLeft = 2;
+        laserActive = false;
+        laserProgress = 0;
+        laserFade = 0;
+        showSolutionCurve = false;
+
+        const { initA, initB } = pickInitialDialIndices(currentProblem);
+        aIdx = initA;
+        bIdx = initB;
+
+        targetStates = currentProblem.targets.map((t) => ({
+          x: t[0],
+          y: t[1],
+          destroyed: false,
+          willHit: false,
+          hitTriggered: false,
+          wiggle: 0
+        }));
+
+        topicEl.textContent = `🚀 ${currentProblem.topic}`;
+        funcKindEl.textContent = currentProblem.func_type === 'quadratic'
+          ? '放物線 y = ax²'
+          : currentProblem.func_type === 'proportion'
+            ? '比例 y = ax'
+            : '一次関数 y = ax + b';
+        targetsListEl.textContent = `🎯 ターゲット座標: ${currentProblem.targets.map((t) => `(${t[0]}, ${t[1]})`).join(' / ')}`;
+        hintBoxEl.classList.remove('visible');
+        hintBoxEl.innerHTML = `💡 <strong>ヒント：</strong>${renderMath(currentProblem.hint)}`;
+        coachBoxEl.classList.remove('visible');
+        feedbackEl.classList.remove('visible', 'ok', 'ng');
+
+        buildDials();
+        setConsoleDisabled(false);
+        updateAimUI();
+        updateHud();
+        setBuddyMessage('座標ラベルを見ながら、点線レーザーが全UFOを通るようにダイヤルを合わせよう！');
+        maybeFetchMoreEndless();
+      }
+
+      function finishGame() {
+        if (destroyed) return;
+        playSfx('clear');
+        const summary = {
+          game_id: gameId,
+          level,
+          mode,
+          score,
+          max_combo: maxCombo,
+          correct_count: correctCount,
+          total_count: totalCount,
+          mistakes
+        };
+        if (typeof cbs.onFinish === 'function') cbs.onFinish(summary);
+      }
+
+      // Canvas Geometry & Coordinate Mapping (strict square aspect ratio!)
+      let cssWidth = 460;
+      let cssHeight = 470;
+
+      function resizeCanvas() {
+        if (destroyed) return;
+        const rect = canvasWrap.getBoundingClientRect();
+        cssWidth = Math.max(280, Math.floor(rect.width || 460));
+        cssHeight = Math.max(360, Math.floor(rect.height || 470));
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        canvas.width = Math.floor(cssWidth * dpr);
+        canvas.height = Math.floor(cssHeight * dpr);
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      }
+
+      function getGridMetrics() {
+        const range = 6;
+        const margin = 34;
+        const availW = cssWidth - margin * 2;
+        const availH = cssHeight - margin * 2 - 14;
+        const size = Math.min(availW, availH);
+        const ox = cssWidth / 2;
+        const oy = cssHeight / 2 + 8;
+        const step = size / (range * 2);
+        return { range, ox, oy, step, left: ox - range * step, right: ox + range * step, top: oy - range * step, bottom: oy + range * step };
+      }
+
+      function worldToPx(wx, wy, g) {
+        return { x: g.ox + wx * g.step, y: g.oy - wy * g.step };
+      }
+
+      function traceCurve(funcType, a, b, g, maxX) {
+        const startX = -6.3;
+        const endX = maxX != null ? maxX : 6.3;
+        const samples = 140;
+        let started = false;
+        ctx.beginPath();
+        for (let i = 0; i <= samples; i++) {
+          const x = startX + ((endX - startX) * i) / samples;
+          const y = evalFunc(funcType, a, b, x);
+          if (y < -6.6 || y > 6.6) {
+            started = false;
+            continue;
+          }
+          const pt = worldToPx(x, y, g);
+          if (!started) {
+            ctx.moveTo(pt.x, pt.y);
+            started = true;
+          } else {
+            ctx.lineTo(pt.x, pt.y);
+          }
+        }
+      }
+
+      function drawUFO(px, py, tx, ty, wiggle, isHit) {
+        const bob = Math.sin(timeSec * 3.4 + tx * 1.3) * 3.5;
+        const wx = wiggle > 0 ? Math.sin(timeSec * 45) * 6 * wiggle : 0;
+        const cx = px + wx;
+        const cy = py + bob;
+
+        ctx.save();
+        // Targeting pulse ring
+        const pulse = 13 + Math.sin(timeSec * 4 + tx) * 2.5;
+        ctx.strokeStyle = isHit ? 'rgba(74, 222, 128, 0.7)' : 'rgba(244, 114, 182, 0.55)';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.arc(cx, cy, pulse, 0, Math.PI * 2);
+        ctx.stroke();
+
+        // Glass dome
+        ctx.fillStyle = '#38bdf8';
+        ctx.beginPath();
+        ctx.arc(cx, cy - 3, 7, Math.PI, 0);
+        ctx.fill();
+
+        // Saucer body
+        ctx.fillStyle = '#e879f9';
+        ctx.beginPath();
+        ctx.ellipse(cx, cy, 13, 5.5, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#fef08a';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+
+        // Running lights
+        for (let k = -1; k <= 1; k++) {
+          ctx.fillStyle = ((Math.floor(timeSec * 6) + k) % 2 === 0) ? '#fde047' : '#ffffff';
+          ctx.beginPath();
+          ctx.arc(cx + k * 6, cy + 0.5, 1.8, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // Exact center crosshair dot (shows exact lattice point!)
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.arc(px, py, 2.5, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Coordinate badge (smartly placed so it never clips off-screen)
+        const label = `(${tx}, ${ty})`;
+        const offX = tx >= 4 ? -34 : 32;
+        const offY = ty >= 5 ? 18 : -18;
+        ctx.font = '900 11px monospace';
+        const tw = ctx.measureText(label).width + 10;
+        drawRoundRect(ctx, cx + offX - tw / 2, cy + offY - 9, tw, 18, 6);
+        ctx.fillStyle = 'rgba(2, 6, 23, 0.88)';
+        ctx.fill();
+        ctx.strokeStyle = '#f472b6';
+        ctx.lineWidth = 1.2;
+        ctx.stroke();
+        ctx.fillStyle = '#fef08a';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(label, cx + offX, cy + offY);
+        ctx.restore();
+      }
+
+      function drawScene(dt) {
+        timeSec += dt;
+        const g = getGridMetrics();
+
+        if (shakeTime > 0) shakeTime = Math.max(0, shakeTime - dt);
+
+        // Advance laser sweep
+        if (laserActive) {
+          laserProgress = Math.min(1, laserProgress + dt * 2.1);
+          const curMaxX = -6.3 + 12.6 * laserProgress;
+          targetStates.forEach((t) => {
+            if (t.willHit && !t.hitTriggered && curMaxX >= t.x) {
+              t.hitTriggered = true;
+              t.destroyed = true;
+              const pos = worldToPx(t.x, t.y, g);
+              spawnExplosion(pos.x, pos.y, 24, ['#fde047', '#22d3ee', '#f472b6', '#ffffff']);
+              spawnFloatingText(pos.x, pos.y - 16, '💥 HIT!', '#fde047');
+              shakeTime = Math.max(shakeTime, 0.14);
+            }
+          });
+          if (laserProgress >= 1) {
+            laserFade = Math.max(0, laserFade - dt * 1.4);
+            if (laserFade <= 0) laserActive = false;
+          }
+        }
+
+        targetStates.forEach((t) => {
+          if (t.wiggle > 0) t.wiggle = Math.max(0, t.wiggle - dt * 1.5);
+        });
+
+        ctx.save();
+        if (shakeTime > 0) {
+          const mag = shakeTime * 14;
+          ctx.translate((Math.random() - 0.5) * mag, (Math.random() - 0.5) * mag);
+        }
+
+        // 1. Deep Space Nebula Background
+        const bgGrad = ctx.createRadialGradient(g.ox, g.oy, 20, g.ox, g.oy, cssWidth * 0.72);
+        bgGrad.addColorStop(0, '#0f172a');
+        bgGrad.addColorStop(0.6, '#070b1e');
+        bgGrad.addColorStop(1, '#020617');
+        ctx.fillStyle = bgGrad;
+        ctx.fillRect(0, 0, cssWidth, cssHeight);
+
+        stars.forEach((st) => {
+          const a = 0.25 + 0.6 * Math.abs(Math.sin(timeSec * 1.6 + st.tw));
+          ctx.fillStyle = `rgba(186, 230, 253, ${a})`;
+          ctx.beginPath();
+          ctx.arc(st.x * cssWidth, st.y * cssHeight, st.r, 0, Math.PI * 2);
+          ctx.fill();
+        });
+
+        // 2. Coordinate Grid (-6..6)
+        ctx.save();
+        for (let i = -g.range; i <= g.range; i++) {
+          const isAxis = i === 0;
+          const xPos = g.ox + i * g.step;
+          const yPos = g.oy - i * g.step;
+
+          // Vertical line
+          ctx.strokeStyle = isAxis ? 'rgba(56, 189, 248, 0.92)' : 'rgba(56, 189, 248, 0.17)';
+          ctx.lineWidth = isAxis ? 2.2 : 1;
+          ctx.beginPath();
+          ctx.moveTo(xPos, g.top);
+          ctx.lineTo(xPos, g.bottom);
+          ctx.stroke();
+
+          // Horizontal line
+          ctx.beginPath();
+          ctx.moveTo(g.left, yPos);
+          ctx.lineTo(g.right, yPos);
+          ctx.stroke();
+
+          // Numeric tick labels
+          if (!isAxis && (Math.abs(i) % 2 === 0 || g.step >= 26)) {
+            ctx.fillStyle = '#94a3b8';
+            ctx.font = '700 10.5px monospace';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'top';
+            ctx.fillText(String(i), xPos, g.oy + 5);
+            ctx.textAlign = 'right';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(String(i), g.ox - 6, yPos);
+          }
+        }
+
+        // Axis arrowheads & labels (x, y, O)
+        ctx.fillStyle = '#38bdf8';
+        // +x arrow
+        ctx.beginPath();
+        ctx.moveTo(g.right + 8, g.oy);
+        ctx.lineTo(g.right - 2, g.oy - 5);
+        ctx.lineTo(g.right - 2, g.oy + 5);
+        ctx.closePath();
+        ctx.fill();
+        // +y arrow
+        ctx.beginPath();
+        ctx.moveTo(g.ox, g.top - 8);
+        ctx.lineTo(g.ox - 5, g.top + 2);
+        ctx.lineTo(g.ox + 5, g.top + 2);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.font = '900 13px system-ui, sans-serif';
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('x', g.right + 11, g.oy);
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'bottom';
+        ctx.fillText('y', g.ox, g.top - 10);
+        ctx.fillStyle = '#cbd5e1';
+        ctx.font = '800 11px system-ui, sans-serif';
+        ctx.textAlign = 'right';
+        ctx.textBaseline = 'top';
+        ctx.fillText('O', g.ox - 5, g.oy + 4);
+        ctx.restore();
+
+        // Clip curves to radar box
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(g.left - 4, g.top - 4, g.right - g.left + 8, g.bottom - g.top + 8);
+        ctx.clip();
+
+        // 3. Solution Golden Curve (revealed after 2nd miss)
+        if (showSolutionCurve) {
+          ctx.save();
+          ctx.strokeStyle = '#fbbf24';
+          ctx.lineWidth = 4;
+          ctx.shadowColor = '#fbbf24';
+          ctx.shadowBlur = 12;
+          traceCurve(currentProblem.func_type, currentProblem.target_a, currentProblem.target_b, g, 6.3);
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        // 4. Real-time Dashed Preview Aim Trajectory
+        if (!showSolutionCurve) {
+          const curA = getCurrentA();
+          const curB = getCurrentB();
+          ctx.save();
+          ctx.strokeStyle = 'rgba(34, 211, 238, 0.72)';
+          ctx.lineWidth = 2.6;
+          ctx.setLineDash([8, 6]);
+          ctx.lineDashOffset = -timeSec * 38;
+          traceCurve(currentProblem.func_type, curA, curB, g, 6.3);
+          ctx.stroke();
+          ctx.setLineDash([]);
+
+          // Highlight intercept / vertex anchor
+          const anchorY = currentProblem.func_type === 'linear' ? curB : 0;
+          if (anchorY >= -6 && anchorY <= 6) {
+            const ap = worldToPx(0, anchorY, g);
+            ctx.fillStyle = currentProblem.func_type === 'linear' ? '#ec4899' : '#22d3ee';
+            ctx.beginPath();
+            ctx.arc(ap.x, ap.y, 5.5, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.strokeStyle = '#fff';
+            ctx.lineWidth = 1.5;
+            ctx.stroke();
+          }
+          ctx.restore();
+        }
+
+        // 5. Blazing Fired Energy Laser Beam
+        if (laserActive && laserFade > 0) {
+          const curMaxX = -6.3 + 12.6 * laserProgress;
+          ctx.save();
+          ctx.globalAlpha = laserFade;
+          // Outer plasma glow
+          ctx.strokeStyle = combo >= 3 ? '#fbbf24' : '#06b6d4';
+          ctx.lineWidth = 12;
+          ctx.shadowColor = combo >= 3 ? '#f97316' : '#22d3ee';
+          ctx.shadowBlur = 22;
+          traceCurve(currentProblem.func_type, laserA, laserB, g, curMaxX);
+          ctx.stroke();
+
+          // Inner hot white core
+          ctx.strokeStyle = '#ffffff';
+          ctx.lineWidth = 4;
+          ctx.shadowBlur = 8;
+          traceCurve(currentProblem.func_type, laserA, laserB, g, curMaxX);
+          ctx.stroke();
+
+          // Laser beam tip spark
+          if (laserProgress < 1) {
+            const ty = evalFunc(currentProblem.func_type, laserA, laserB, curMaxX);
+            if (ty >= -6.5 && ty <= 6.5) {
+              const tp = worldToPx(curMaxX, ty, g);
+              ctx.fillStyle = '#fff';
+              ctx.beginPath();
+              ctx.arc(tp.x, tp.y, 8, 0, Math.PI * 2);
+              ctx.fill();
+            }
+          }
+          ctx.restore();
+        }
+
+        ctx.restore(); // end radar clip
+
+        // 6. Floating Target UFOs
+        targetStates.forEach((t) => {
+          if (t.destroyed) return;
+          const pos = worldToPx(t.x, t.y, g);
+          drawUFO(pos.x, pos.y, t.x, t.y, t.wiggle, false);
+        });
+
+        // 7. Shockwaves
+        for (let i = shockwaves.length - 1; i >= 0; i--) {
+          const sw = shockwaves[i];
+          sw.life -= dt;
+          if (sw.life <= 0) {
+            shockwaves.splice(i, 1);
+            continue;
+          }
+          const prog = 1 - sw.life / sw.maxLife;
+          ctx.save();
+          ctx.globalAlpha = sw.life / sw.maxLife;
+          ctx.strokeStyle = sw.color;
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.arc(sw.x, sw.y, sw.r + (sw.maxR - sw.r) * prog, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        // 8. Explosion Particles
+        for (let i = particles.length - 1; i >= 0; i--) {
+          const pt = particles[i];
+          pt.life -= dt;
+          if (pt.life <= 0) {
+            particles.splice(i, 1);
+            continue;
+          }
+          pt.x += pt.vx * dt;
+          pt.y += pt.vy * dt;
+          pt.vx *= 0.96;
+          pt.vy *= 0.96;
+          ctx.globalAlpha = Math.max(0, pt.life / pt.maxLife);
+          ctx.fillStyle = pt.color;
+          ctx.beginPath();
+          ctx.arc(pt.x, pt.y, pt.r, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.globalAlpha = 1;
+        }
+
+        // 9. Floating Texts
+        for (let i = floatingTexts.length - 1; i >= 0; i--) {
+          const ft = floatingTexts[i];
+          ft.life -= dt;
+          if (ft.life <= 0) {
+            floatingTexts.splice(i, 1);
+            continue;
+          }
+          ft.y -= 28 * dt;
+          ctx.save();
+          ctx.globalAlpha = Math.max(0, ft.life / ft.maxLife);
+          ctx.font = '900 16px system-ui, sans-serif';
+          ctx.textAlign = 'center';
+          ctx.strokeStyle = '#020617';
+          ctx.lineWidth = 4;
+          ctx.strokeText(ft.text, ft.x, ft.y);
+          ctx.fillStyle = ft.color;
+          ctx.fillText(ft.text, ft.x, ft.y);
+          ctx.restore();
+        }
+
+        ctx.restore();
+      }
+
+      let lastTs = 0;
+      function tick(ts) {
+        if (destroyed) return;
+        const dt = lastTs ? Math.min(0.05, (ts - lastTs) / 1000) : 0.016;
+        lastTs = ts;
+        drawScene(dt);
+        rafId = window.requestAnimationFrame(tick);
+      }
+
+      // Wire Controls
+      function stepA(delta) {
+        if (firing || awaitingNext) return;
+        const next = Math.max(0, Math.min(currentProblem.a_options.length - 1, aIdx + delta));
+        if (next === aIdx) return;
+        aIdx = next;
+        playSfx('move');
+        updateAimUI();
+      }
+
+      function stepB(delta) {
+        if (firing || awaitingNext || currentProblem.func_type !== 'linear') return;
+        const next = Math.max(0, Math.min(currentProblem.b_options.length - 1, bIdx + delta));
+        if (next === bIdx) return;
+        bIdx = next;
+        playSfx('move');
+        updateAimUI();
+      }
+
+      aPrevBtn.addEventListener('click', () => stepA(-1));
+      aNextBtn.addEventListener('click', () => stepA(1));
+      bPrevBtn.addEventListener('click', () => stepB(-1));
+      bNextBtn.addEventListener('click', () => stepB(1));
+      fireBtn.addEventListener('click', () => fireLaser());
+      nextBtn.addEventListener('click', () => advanceNext());
+      giveupBtn.addEventListener('click', () => {
+        if (firing || awaitingNext) return;
+        concludeMiss(formatFuncFormula(currentProblem.func_type, getCurrentA(), getCurrentB()));
+      });
+      hintBtn.addEventListener('click', () => {
+        hintBoxEl.classList.toggle('visible');
+        playSfx('move');
+        setBuddyMessage(currentProblem.hint);
+      });
+      finishBtn.addEventListener('click', () => finishGame());
+      exitBtn.addEventListener('click', () => {
+        if (typeof cbs.onExit === 'function') cbs.onExit();
+      });
+
+      function onKeyDown(e) {
+        if (destroyed) return;
+        const tag = (document.activeElement && document.activeElement.tagName) || '';
+        if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+
+        if (awaitingNext) {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            advanceNext();
+          }
+          return;
+        }
+        if (firing) return;
+
+        if (e.key === 'a' || e.key === 'A' || e.key === 'ArrowLeft') {
+          e.preventDefault();
+          stepA(-1);
+        } else if (e.key === 'd' || e.key === 'D' || e.key === 'ArrowRight') {
+          e.preventDefault();
+          stepA(1);
+        } else if (e.key === 'w' || e.key === 'W' || e.key === 'ArrowUp') {
+          e.preventDefault();
+          stepB(1);
+        } else if (e.key === 's' || e.key === 'S' || e.key === 'ArrowDown') {
+          e.preventDefault();
+          stepB(-1);
+        } else if (e.key === ' ' || e.key === 'Enter') {
+          e.preventDefault();
+          fireLaser();
+        }
+      }
+
+      function onResize() {
+        resizeCanvas();
+      }
+
+      window.addEventListener('keydown', onKeyDown);
+      window.addEventListener('resize', onResize);
+
+      resizeCanvas();
+      loadProblem(0);
+      rafId = window.requestAnimationFrame(tick);
+
+      return {
+        destroy() {
+          destroyed = true;
+          if (rafId != null) {
+            window.cancelAnimationFrame(rafId);
+            rafId = null;
+          }
+          activeTimers.forEach((id) => window.clearTimeout(id));
+          activeTimers.clear();
+          window.removeEventListener('keydown', onKeyDown);
+          window.removeEventListener('resize', onResize);
+          container.innerHTML = '';
+        }
+      };
+    }
+  };
+})();
+
+</script>

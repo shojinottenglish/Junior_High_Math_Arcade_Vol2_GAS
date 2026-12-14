@@ -1,0 +1,2216 @@
+<script>
+/**
+ * App.html (GAS Web App Edition)
+ * Main Arcade Shell for 中学数学アーケード Vol.2 — Google Apps Script Webアプリ版
+ * Handles: Lobby, Difficulty/Mode Selector, 30s Mini-Lesson Modal,
+ *          Game Execution Host (mount/destroy), Result Screen,
+ *          24-Character Gacha & Encyclopedia, Revenge Dojo, Class Leaderboard.
+ */
+(function (global) {
+  "use strict";
+
+  const LEVELS = [
+    { id: 0, short: "Lv.0", label: "Lv.0 やりなおし基礎", desc: "小学校の分数・小数・直感スタート" },
+    { id: 1, short: "Lv.1", label: "Lv.1 中1基礎", desc: "正負の数・一次方程式・比例・平面図形" },
+    { id: 2, short: "Lv.2", label: "Lv.2 中2基礎", desc: "文字式・連立・一次関数・角度の性質" },
+    { id: 3, short: "Lv.3", label: "Lv.3 中3・入試基礎", desc: "因数分解・平方根・放物線・三平方" },
+  ];
+
+  const MODES = [
+    { id: "challenge", label: "🎯 10問チャレンジ" },
+    { id: "endless", label: "♾️ エンドレス" },
+  ];
+
+  const DEFAULT_GAMES = [
+    {
+      id: "elevator",
+      title: "プラス・マイナスエレベーター",
+      domain: "正負の数・絶対値・加減乗除",
+      description: "地下と地上を行き来するエレベーターで、プラスとマイナスの感覚がひと目でわかる！",
+      icon: "🛗",
+      color: "#0284c7",
+      globalName: "MathGameElevator",
+      fallbackLessons: {
+        0: {
+          title: "エレベーターでかずの動きをつかもう！",
+          rules: [
+            "＋（プラス）は「上へあがる」、−（マイナス）は「下へおりる」イメージ！",
+            "0階がスタートの基準。地面より下がマイナス（地下階）だよ。",
+            "現在地からいくつ上下するか数えれば、答えの階にピタッと到着！"
+          ],
+          example: "いま $-2$ 階（地下2階）から **$+5$** 上がると…\n$-2 + 5 = +3$（地上3階）！"
+        },
+        1: {
+          title: "負の数のたし算・ひき算のコツ",
+          rules: [
+            "$+ (-a)$ は「下へ $a$ おりる」（つまり $-a$）と同じ！",
+            "$- (-a)$ は「マイナスの反対」だから「上へ $a$ あがる」（つまり $+a$）！",
+            "符号をシンプルに直してからエレベーターを動かそう。"
+          ],
+          example: "$-3 - (-4) = -3 + 4 = +1$（地上1階）"
+        },
+        2: {
+          title: "正負のかけ算・わり算スピード勝負",
+          rules: [
+            "同じ符号どうし（$+$ と $+$、$-$ と $-$）をかけると **プラス**！",
+            "ちがう符号どうし（$+$ と $-$）をかけると **マイナス**！",
+            "まず符号を決めてから、数字だけかけ算・わり算しよう。"
+          ],
+          example: "$(-3) \\times (-2) = +6$、$(-4) \\times 2 = -8$"
+        },
+        3: {
+          title: "累乗と四則ミックスの必勝ルール",
+          rules: [
+            "$(-2)^2 = (-2) \\times (-2) = +4$、$-2^2 = -(2 \\times 2) = -4$ のちがいに注意！",
+            "かけ算・わり算を先に計算してから、たし算・ひき算をしよう。",
+            "答えの階がプラスかマイナスか、最後にかならずチェック！"
+          ],
+          example: "$-3 + (-2)^2 \\times 2 = -3 + 4 \\times 2 = -3 + 8 = +5$"
+        }
+      }
+    },
+    {
+      id: "balance",
+      title: "バランス天秤マジック",
+      domain: "一次方程式・移項・かっこ・係数割り",
+      description: "左右のてんびんをつり合わせながら操作するだけで、方程式の「移項」が自然に身につく！",
+      icon: "⚖️",
+      color: "#059669",
+      globalName: "MathGameBalance",
+      fallbackLessons: {
+        0: {
+          title: "てんびんのつり合いルール",
+          rules: [
+            "左のお皿と右のお皿はいつも同じ重さ（$=$）でつり合っているよ。",
+            "両方の皿から同じ数をひいたり、同じ数をたしても、つり合いはそのまま！",
+            "左に $x$ だけを残せば、右の数字がそのまま $x$ の正体になる！"
+          ],
+          example: "$x + 4 = 9$ → 両方から $4$ をひくと $x = 5$"
+        },
+        1: {
+          title: "移項（いこう）でスッキリ解こう",
+          rules: [
+            "イコール（$=$）をまたいで引っ越すと、符号が $+$ ⇄ $-$ にひっくり返るよ。",
+            "$x$ のついた項は左へ、数字だけの項は右へ集めよう。",
+            "最後に $x$ の前の数字（係数）で両辺をわればゴール！"
+          ],
+          example: "$2x + 3 = 11$ → $2x = 11 - 3 = 8$ → $x = 4$"
+        },
+        2: {
+          title: "両辺に $x$ がある方程式",
+          rules: [
+            "右辺にある $x$ の項も、符号を変えて左辺へ移項しよう。",
+            "左辺の定数項も、符号を変えて右辺へ移項してまとめるよ。",
+            "かっこがあるときは、先に分配法則でかっこをはずそう！"
+          ],
+          example: "$5x - 4 = 2x + 8$ → $3x = 12$ → $x = 4$"
+        },
+        3: {
+          title: "かっこ・マイナス係数もこわくない！",
+          rules: [
+            "$-(x - 3) = -x + 3$ のように、マイナスの分配に気をつけよう。",
+            "$-3x = 12$ のときは、両辺を $-3$ でわって $x = -4$ に！",
+            "求めた $x$ を元の式に代入して左右が同じになれば完璧！"
+          ],
+          example: "$2(x - 1) = 4x + 6$ → $2x - 2 = 4x + 6$ → $-2x = 8$ → $x = -4$"
+        }
+      }
+    },
+    {
+      id: "graph_shooter",
+      title: "グラフ・レーザーシューター",
+      domain: "座標・比例・一次関数・放物線 y=ax²",
+      description: "傾き $a$ と切片 $b$ のダイヤルを合わせてレーザー発射！ターゲット座標を一撃で撃ち抜け！",
+      icon: "🎯",
+      color: "#ea580c",
+      globalName: "MathGameGraphShooter",
+      fallbackLessons: {
+        0: {
+          title: "座標 $(x, y)$ と比例 $y = ax$ の基本",
+          rules: [
+            "座標 $(x, y)$ は「横に $x$、たてに $y$」進んだ点のこと！",
+            "比例 $y = ax$ はかならず原点 $(0, 0)$ を通るまっすぐな線だよ。",
+            "$x$ が $1$ 増えたときに $y$ がどれだけ増えるかが $a$（比例定数）！"
+          ],
+          example: "点 $(2, 4)$ を通る比例は $a = 4 \\div 2 = 2$ → $y = 2x$"
+        },
+        1: {
+          title: "傾き $a$ でグラフの角度をねらえ！",
+          rules: [
+            "$a > 0$ なら右上がり、$a < 0$ なら右下がりの直線になるよ。",
+            "$a$ の絶対値が大きいほど、グラフは急な坂道になる！",
+            "点 $(x, y)$ が線上にあれば $y = ax$ がぴったり成り立つよ。"
+          ],
+          example: "点 $(2, -6)$ を通る比例は $a = -3$ → $y = -3x$"
+        },
+        2: {
+          title: "一次関数 $y = ax + b$ の2ステップ照準",
+          rules: [
+            "まず $y$ 軸とぶつかる高さ（切片 $b$）を合わせよう！",
+            "つぎに右へ $1$ 進んだときの上がり下がり（傾き $a$）を合わせるよ。",
+            "2つのターゲットを同時に貫く直線ができたら発射！"
+          ],
+          example: "切片 $b = -1$、右に1で上に2なら $y = 2x - 1$"
+        },
+        3: {
+          title: "放物線 $y = ax^2$ レーザー！",
+          rules: [
+            "$y = ax^2$ は原点 $(0, 0)$ を頂点とする左右対称のカーブ（放物線）！",
+            "$a > 0$ なら上に開くU字、$a < 0$ なら下に開く山の形になるよ。",
+            "ターゲットの点 $(x, y)$ を代入して $a = \\frac{y}{x^2}$ で一発決定！"
+          ],
+          example: "点 $(2, 2)$ を通る放物線は $a = \\frac{2}{2^2} = \\frac{1}{2}$ → $y = 0.5x^2$"
+        }
+      }
+    },
+    {
+      id: "algebra_drop",
+      title: "どうるいこう・ブロック合体",
+      domain: "文字式・同類項・展開・因数分解",
+      description: "落ちてくる $x$ や $y$ のブロックを同じ仲間ごとに合体！中3の因数分解ペア探しもパズルで攻略！",
+      icon: "🧱",
+      color: "#0284c7",
+      globalName: "MathGameAlgebraDrop",
+      fallbackLessons: {
+        0: {
+          title: "同じ文字どうしを合体しよう！",
+          rules: [
+            "$x$ のブロックは $x$ 同士、数字だけのブロックは数字同士で合体できるよ。",
+            "$3x + 2x = 5x$ のように、前の数字（係数）だけたし算・ひき算！",
+            "$x$ と数字はちがう種類だから、混ぜずにそのまま並べて書こう。"
+          ],
+          example: "$3x + 4 + 2x - 1 = 5x + 3$"
+        },
+        1: {
+          title: "同類項（どうるいこう）レーン仕分け",
+          rules: [
+            "文字がまったく同じ項を「同類項」というよ（$x$ と $y$ は別レーン！）。",
+            "係数が $1$ のときは $1x$ ではなく $x$、$-1x$ は $-x$ と書こう。",
+            "合体して $0$ になったら、その項はスッキリ消えるよ！"
+          ],
+          example: "$4x - 2y - x + 5y = 3x + 3y$"
+        },
+        2: {
+          title: "マイナスの項もレーンでミスなし！",
+          rules: [
+            "各項のすぐ前にある符号（$+$ や $-$）をセットで1つのブロックとみなそう。",
+            "同じレーンに集まった数字をまとめて合計すれば完成！",
+            "最後に $x$ → $y$ → 定数 の順に並べると見やすいよ。"
+          ],
+          example: "$-2x + 3y + 5x - 3y + 4 = 3x + 4$"
+        },
+        3: {
+          title: "因数分解 $x^2 + bx + c$ のペア探し！",
+          rules: [
+            "「かけて $c$」「たして $b$」になる2つの数 $p, q$ を見つけよう！",
+            "まず **かけて $c$** になる組み合わせから探すと速いよ。",
+            "見つかったら $(x + p)(x + q)$ の形にセットしてクリア！"
+          ],
+          example: "$x^2 + 5x + 6$ → たして $5$、かけて $6$ は $2$ と $3$ → $(x + 2)(x + 3)$"
+        }
+      }
+    },
+    {
+      id: "geometry_bridge",
+      title: "かくど＆ピタゴラス・ブリッジ",
+      domain: "おうぎ形・平行線と角・多角形・円周角・三平方",
+      description: "図形の角度や辺の長さをピタッと見抜いて橋をつなごう！SVG図形だから形がスッキリ見える！",
+      icon: "📐",
+      color: "#059669",
+      globalName: "MathGameGeometryBridge",
+      fallbackLessons: {
+        0: {
+          title: "三角形の角とおうぎ形のキホン",
+          rules: [
+            "三角形の3つの内角をたすと、かならず **$180^\\circ$**！",
+            "一直線は $180^\\circ$、直角マークは $90^\\circ$ だよ。",
+            "円の周の長さは $2\\pi r$、おうぎ形は中心角の割合 $\\frac{a}{360}$ をかけよう。"
+          ],
+          example: "三角形の2つの角が $50^\\circ, 60^\\circ$ なら、残りは $180^\\circ - 110^\\circ = 70^\\circ$"
+        },
+        1: {
+          title: "平行線の錯角・同位角＆おうぎ形",
+          rules: [
+            "平行線に斜めの線が交わると、Z字の「錯角」とF字の「同位角」は等しい！",
+            "向かい合う「対頂角」もいつも等しいよ。",
+            "おうぎ形の弧の長さ $= 2\\pi r \\times \\frac{\\text{中心角}}{360}$。"
+          ],
+          example: "平行線の錯角なら、見えている $55^\\circ$ とそのまま同じ **$55^\\circ$**！"
+        },
+        2: {
+          title: "多角形の内角の和・外角の性質",
+          rules: [
+            "$n$ 角形の内角の和は **$180^\\circ \\times (n - 2)$**！",
+            "どんな多角形でも、外角の和はかならず **$360^\\circ$**！",
+            "三角形の外角は「となりにない2つの内角の和」に等しいよ。"
+          ],
+          example: "五角形の内角の和 $= 180^\\circ \\times (5 - 2) = 540^\\circ$"
+        },
+        3: {
+          title: "円周角の定理＆三平方の定理",
+          rules: [
+            "円周角は、同じ弧に対する **中心角のちょうど半分**！",
+            "直径に対する円周角はかならず **$90^\\circ$**！",
+            "直角三角形では **$a^2 + b^2 = c^2$**（$c$ が一番長い斜辺）！"
+          ],
+          example: "直角をはさむ2辺が $6, 8$ なら $c = \\sqrt{6^2 + 8^2} = \\sqrt{100} = 10$"
+        }
+      }
+    },
+    {
+      id: "boss_rpg",
+      title: "ルート＆計算ダンジョン",
+      domain: "分数/小数〜四則・連立・平方根・二次方程式",
+      description: "計算の正解がそのままモンスターへの大ダメージ！コンボを重ねて数学ダンジョンのボスを倒せ！",
+      icon: "⚔️",
+      color: "#eab308",
+      globalName: "MathGameBossRPG",
+      fallbackLessons: {
+        0: {
+          title: "分数・小数・基本計算でスライム撃破！",
+          rules: [
+            "分数のたし算は分母をそろえて（通分）、分子だけたし算しよう。",
+            "分数のかけ算は「分子どうし・分母どうし」をかけて約分！",
+            "あわてず1問ずつ正確に当てれば、コンボで攻撃力がどんどんアップ！"
+          ],
+          example: "$\\frac{1}{2} + \\frac{1}{3} = \\frac{3}{6} + \\frac{2}{6} = \\frac{5}{6}$"
+        },
+        1: {
+          title: "正負の四則＆文字式バトル",
+          rules: [
+            "かけ算・わり算が先、たし算・ひき算はあと！",
+            "マイナスの数が偶数個ならプラス、奇数個ならマイナス。",
+            "コンボがつながるとクリティカルで大ダメージを与えられるぞ！"
+          ],
+          example: "$12 - 3 \\times (-2) = 12 - (-6) = 18$"
+        },
+        2: {
+          title: "連立方程式＆式の計算ボス戦",
+          rules: [
+            "連立方程式は2つの式をたしたりひいたりして、文字を1つ消そう（加減法）。",
+            "1つの文字がわかったら、簡単なほうの式に代入してもう1つを求めるよ！",
+            "単項式のかけ算・わり算は、係数どうし・文字どうしを分けて計算。"
+          ],
+          example: "$\\cases{x + y = 7 \\\\ x - y = 3}$ → 2式をたすと $2x = 10 \\Rightarrow x = 5, y = 2$"
+        },
+        3: {
+          title: "平方根 $\\sqrt{a}$ ＆二次方程式ラストダンジョン",
+          rules: [
+            "$\\sqrt{12} = \\sqrt{4 \\times 3} = 2\\sqrt{3}$ のように、2乗の数を外へ出そう！",
+            "ルートの中が同じもの同士だけたし算・ひき算できるよ（$2\\sqrt{3} + 3\\sqrt{3} = 5\\sqrt{3}$）。",
+            "二次方程式は $(x - p)(x - q) = 0$ の形にできれば $x = p, q$ で一撃！"
+          ],
+          example: "$\\sqrt{8} + \\sqrt{18} = 2\\sqrt{2} + 3\\sqrt{2} = 5\\sqrt{2}$"
+        }
+      }
+    }
+  ];
+
+  const DEFAULT_AVATAR = {
+    id: "zero_spirit",
+    name: "ゼロの精霊",
+    icon: "🫧",
+    color: "#0284c7",
+    rarity: "N",
+    title: "すべての出発点",
+    cheer_quote: "ゼロから始めればOK！まずは気になるゲームを1回遊んでみよう！",
+    math_trivia: "0はプラスとマイナスのど真ん中の基準点だよ。"
+  };
+
+  // ==========================================================================
+  // Application State
+  // ==========================================================================
+  const state = {
+    view: "lobby", // "lobby" | "playing" | "result" | "gacha" | "revenge" | "leaderboard"
+    selectedLevel: 1,
+    selectedMode: "challenge",
+    games: DEFAULT_GAMES.slice(),
+    progress: {
+      coins: 0,
+      xp: 0,
+      level: 1,
+      level_title: "",
+      xp_in_level: 0,
+      xp_for_next: 100,
+      streak: 0,
+      class_name: "1年A組",
+      player_name: "チャレンジャー",
+      theme: "light",
+      muted: false,
+      active_avatar: "",
+      active_avatar_info: null,
+      unlocked_chars: [],
+      game_best_scores: {},
+      revenge_bank: []
+    },
+    gacha: {
+      characters: [],
+      ownedIds: [],
+      cost: 100,
+      filter: "all",
+      pulling: false,
+      lastPull: null
+    },
+    leaderboard: {
+      tab: "overall",
+      classFilter: "all",
+      data: null
+    },
+    revengeFilter: "all",
+    activeGame: null, // { gameId, level, mode, handle }
+    prefetchedPack: null, // { key, pack }
+    lessonTargetGameId: null,
+    lastResult: null
+  };
+
+  // ==========================================================================
+  // Utility Helpers
+  // ==========================================================================
+  function esc(str) {
+    if (global.MathRender && typeof global.MathRender.escapeHtml === "function") {
+      return global.MathRender.escapeHtml(str);
+    }
+    return String(str == null ? "" : str)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+  }
+
+  function renderMath(str) {
+    if (global.MathRender && typeof global.MathRender.renderText === "function") {
+      return global.MathRender.renderText(str);
+    }
+    return esc(str);
+  }
+
+  function playSfx(name) {
+    if (global.ArcadeSFX && typeof global.ArcadeSFX.play === "function") {
+      global.ArcadeSFX.play(name);
+    }
+  }
+
+  function showToast(message) {
+    const container = document.getElementById("toast-container");
+    if (!container) return;
+    const item = document.createElement("div");
+    item.className = "toast-item";
+    item.textContent = message;
+    container.appendChild(item);
+    setTimeout(function () {
+      item.remove();
+    }, 2600);
+  }
+
+  async function apiJson(url, options) {
+    const res = await fetch(url, Object.assign({ cache: "no-store" }, options || {}));
+    const text = await res.text();
+    let data = {};
+    try {
+      data = text ? JSON.parse(text) : {};
+    } catch (_err) {
+      data = { ok: false, error: "Invalid JSON response" };
+    }
+    if (!res.ok) {
+      throw new Error(data.error || `HTTP ${res.status}`);
+    }
+    return data;
+  }
+
+  function getGameMeta(gameId) {
+    return state.games.find(function (g) { return g.id === gameId; }) || DEFAULT_GAMES[0];
+  }
+
+  function getLevelMeta(levelNum) {
+    const num = Number(levelNum);
+    return LEVELS.find(function (l) { return l.id === num; }) || LEVELS[1];
+  }
+
+  function getActiveAvatarObj() {
+    if (state.progress.active_avatar_info && state.progress.active_avatar_info.id) {
+      return state.progress.active_avatar_info;
+    }
+    const raw = state.progress.active_avatar;
+    if (raw && typeof raw === "object" && raw.id) {
+      return raw;
+    }
+    const id = typeof raw === "string" && raw ? raw : "";
+    if (id) {
+      const found = state.gacha.characters.find(function (c) { return c.id === id; });
+      if (found) return found;
+    }
+    return DEFAULT_AVATAR;
+  }
+
+  function getUnresolvedRevenge() {
+    const bank = Array.isArray(state.progress.revenge_bank) ? state.progress.revenge_bank : [];
+    return bank.filter(function (item) { return !item.resolved; });
+  }
+
+  function normalizeProgress(raw) {
+    if (!raw || typeof raw !== "object") return;
+    const src = raw.progress && typeof raw.progress === "object" ? raw.progress : raw;
+    const settings = src.settings && typeof src.settings === "object" ? src.settings : {};
+
+    state.progress.coins = Number(src.coins != null ? src.coins : state.progress.coins) || 0;
+    state.progress.xp = Number(src.xp != null ? src.xp : state.progress.xp) || 0;
+    state.progress.level = Number(src.level != null ? src.level : state.progress.level) || 1;
+    if (typeof src.level_title === "string") state.progress.level_title = src.level_title;
+    if (typeof src.xp_in_level === "number") state.progress.xp_in_level = src.xp_in_level;
+    if (typeof src.xp_for_next === "number" && src.xp_for_next > 0) state.progress.xp_for_next = src.xp_for_next;
+
+    if (src.streak && typeof src.streak === "object") {
+      state.progress.streak = Number(src.streak.current || 0);
+    } else if (typeof src.streak === "number") {
+      state.progress.streak = src.streak;
+    } else if (typeof src.daily_streak === "number") {
+      state.progress.streak = src.daily_streak;
+    }
+
+    state.progress.class_name =
+      settings.class_name || src.class_name || state.progress.class_name || "1年A組";
+    state.progress.player_name =
+      settings.player_name || src.player_name || state.progress.player_name || "チャレンジャー";
+    state.progress.theme =
+      settings.theme || src.theme || state.progress.theme || "light";
+
+    if (typeof settings.mute === "boolean") {
+      state.progress.muted = settings.mute;
+    } else if (typeof settings.muted === "boolean") {
+      state.progress.muted = settings.muted;
+    } else if (typeof src.muted === "boolean") {
+      state.progress.muted = src.muted;
+    }
+
+    if ("active_avatar" in src) {
+      state.progress.active_avatar = src.active_avatar || "";
+    } else if ("active_avatar" in settings) {
+      state.progress.active_avatar = settings.active_avatar || "";
+    }
+    if ("active_avatar_info" in src) {
+      state.progress.active_avatar_info = src.active_avatar_info || null;
+    }
+
+    if (Array.isArray(src.unlocked_chars)) {
+      state.progress.unlocked_chars = src.unlocked_chars.slice();
+    } else if (Array.isArray(src.owned_chars)) {
+      state.progress.unlocked_chars = src.owned_chars.slice();
+    }
+
+    if (src.game_best_scores && typeof src.game_best_scores === "object") {
+      state.progress.game_best_scores = src.game_best_scores;
+    }
+
+    if (Array.isArray(src.revenge_bank)) {
+      state.progress.revenge_bank = src.revenge_bank.slice();
+    }
+  }
+
+  function getBestForGame(gameId, level) {
+    const map = state.progress.game_best_scores || {};
+    const entry = map[gameId];
+    const compositeKey = `${gameId}:${level}`;
+    if (map[compositeKey] && typeof map[compositeKey] === "object") {
+      return {
+        score: Number(map[compositeKey].score || map[compositeKey].best_score || 0),
+        rank: map[compositeKey].rank || map[compositeKey].best_rank || ""
+      };
+    }
+    if (typeof entry === "number") {
+      return { score: entry, rank: "" };
+    }
+    if (entry && typeof entry === "object") {
+      const lvKey = String(level);
+      if (entry[lvKey] && typeof entry[lvKey] === "object") {
+        return {
+          score: Number(entry[lvKey].score || entry[lvKey].best_score || 0),
+          rank: entry[lvKey].rank || entry[lvKey].best_rank || ""
+        };
+      }
+      if ("score" in entry || "best_score" in entry || "rank" in entry || "best_rank" in entry) {
+        return {
+          score: Number(entry.score || entry.best_score || 0),
+          rank: entry.rank || entry.best_rank || ""
+        };
+      }
+      let maxScore = 0;
+      let bestRank = "";
+      const rankOrder = { S: 4, A: 3, B: 2, C: 1 };
+      Object.keys(entry).forEach(function (k) {
+        const sub = entry[k];
+        if (sub && typeof sub === "object") {
+          const s = Number(sub.score || sub.best_score || 0);
+          if (s > maxScore) maxScore = s;
+          const r = sub.rank || sub.best_rank || "";
+          if ((rankOrder[r] || 0) > (rankOrder[bestRank] || 0)) bestRank = r;
+        }
+      });
+      return { score: maxScore, rank: bestRank };
+    }
+    return { score: 0, rank: "" };
+  }
+
+  function computeFallbackRank(correct, total, score) {
+    const ratio = total > 0 ? correct / total : 0;
+    if (ratio >= 0.9 || score >= 1200) return "S";
+    if (ratio >= 0.75 || score >= 850) return "A";
+    if (ratio >= 0.55 || score >= 450) return "B";
+    return "C";
+  }
+
+  function getXpProgress() {
+    const xp = Math.max(0, Number(state.progress.xp || 0));
+    const level = Math.max(1, Number(state.progress.level || 1));
+    const needed = Math.max(1, Number(state.progress.xp_for_next || 100));
+    const current = Math.max(0, Number(state.progress.xp_in_level != null ? state.progress.xp_in_level : (xp % needed)));
+    const pct = Math.min(100, Math.round((current / needed) * 100));
+    return { level: level, xp: xp, current: current, needed: needed, pct: pct, title: state.progress.level_title || "" };
+  }
+
+  // ==========================================================================
+  // Theme & Sound & Header HUD
+  // ==========================================================================
+  function applyTheme(theme) {
+    const safeTheme = theme === "dark" ? "dark" : "light";
+    state.progress.theme = safeTheme;
+    document.documentElement.setAttribute("data-theme", safeTheme);
+    try {
+      global.localStorage && global.localStorage.setItem("jma2_theme", safeTheme);
+    } catch (_err) {}
+
+    const icon = document.getElementById("theme-toggle-icon");
+    const label = document.getElementById("theme-toggle-label");
+    if (icon) icon.textContent = safeTheme === "dark" ? "🌙" : "☀️";
+    if (label) label.textContent = safeTheme === "dark" ? "投影ダーク" : "教室ライト";
+  }
+
+  function applySoundUI(muted) {
+    const isMuted = Boolean(muted);
+    state.progress.muted = isMuted;
+    if (global.ArcadeSFX && typeof global.ArcadeSFX.setMuted === "function") {
+      global.ArcadeSFX.setMuted(isMuted);
+    }
+    const icon = document.getElementById("sound-toggle-icon");
+    const label = document.getElementById("sound-toggle-label");
+    if (icon) icon.textContent = isMuted ? "🔇" : "🔊";
+    if (label) label.textContent = isMuted ? "音OFF" : "音ON";
+  }
+
+  function updateHeaderHud() {
+    const coinsEl = document.getElementById("hud-coins");
+    if (coinsEl) coinsEl.textContent = String(state.progress.coins || 0);
+
+    const avatar = getActiveAvatarObj();
+    const avatarIconEl = document.getElementById("hud-avatar-icon");
+    const levelTextEl = document.getElementById("hud-level-text");
+    if (avatarIconEl) avatarIconEl.textContent = avatar.icon || "🫧";
+    if (levelTextEl) levelTextEl.textContent = `Lv.${state.progress.level || 1}`;
+
+    const revBadge = document.getElementById("nav-revenge-count");
+    const revCount = getUnresolvedRevenge().length;
+    if (revBadge) {
+      if (revCount > 0) {
+        revBadge.textContent = String(revCount);
+        revBadge.hidden = false;
+      } else {
+        revBadge.hidden = true;
+      }
+    }
+
+    document.querySelectorAll(".nav-btn").forEach(function (btn) {
+      const target = btn.getAttribute("data-view");
+      const active = target === state.view || (state.view === "playing" && target === "lobby") || (state.view === "result" && target === "lobby");
+      btn.classList.toggle("active", active);
+    });
+  }
+
+  async function saveSettings(partial) {
+    try {
+      const res = await apiJson("/api/progress/settings", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(partial)
+      });
+      if (res && (res.progress || res.settings)) {
+        normalizeProgress(res);
+      }
+    } catch (_err) {
+      // Keep local state working cleanly even if offline
+    }
+    updateHeaderHud();
+  }
+
+  // ==========================================================================
+  // Game Lifecycle Management (CRITICAL: Always destroy() before switching!)
+  // ==========================================================================
+  function destroyActiveGame() {
+    if (state.activeGame && state.activeGame.handle) {
+      try {
+        if (typeof state.activeGame.handle.destroy === "function") {
+          state.activeGame.handle.destroy();
+        }
+      } catch (_err) {
+        // Ignore teardown errors
+      }
+    }
+    state.activeGame = null;
+  }
+
+  function navigate(view) {
+    destroyActiveGame();
+    closeMiniLessonModal();
+    state.view = view;
+    updateHeaderHud();
+
+    if (view === "lobby") {
+      renderLobby();
+    } else if (view === "gacha") {
+      renderGachaView();
+    } else if (view === "revenge") {
+      renderRevengeView();
+    } else if (view === "leaderboard") {
+      renderLeaderboardView();
+    }
+    window.scrollTo({ top: 0, behavior: "instant" });
+  }
+
+  // ==========================================================================
+  // View 1: Game Lobby (Home)
+  // ==========================================================================
+  function renderLobby() {
+    const main = document.getElementById("app-main");
+    if (!main) return;
+
+    const avatar = getActiveAvatarObj();
+    const xpInfo = getXpProgress();
+    const levelMeta = getLevelMeta(state.selectedLevel);
+    const cheer = avatar.cheer_quote || "今日も楽しく数学アーケードに挑戦しよう！";
+
+    const levelBtnsHtml = LEVELS.map(function (lv) {
+      const active = lv.id === state.selectedLevel ? " active" : "";
+      return `<button type="button" class="seg-btn${active}" data-level="${lv.id}" title="${esc(lv.desc)}">${esc(lv.label)}</button>`;
+    }).join("");
+
+    const modeBtnsHtml = MODES.map(function (m) {
+      const active = m.id === state.selectedMode ? " mode-active" : "";
+      return `<button type="button" class="seg-btn${active}" data-mode="${m.id}">${esc(m.label)}</button>`;
+    }).join("");
+
+    const cardsHtml = state.games.map(function (g) {
+      const best = getBestForGame(g.id, state.selectedLevel);
+      const rankClass = best.rank ? `rank-${best.rank}` : "rank-none";
+      const rankLabel = best.rank ? `最高 ${best.rank}ランク` : "未挑戦";
+      const bestScoreTxt = best.score > 0 ? `ベスト ${best.score.toLocaleString()} pt` : "ハイスコアを狙おう！";
+
+      return `
+        <article class="game-card" style="--card-accent: ${esc(g.color || "#0284c7")};">
+          <div class="game-card-top">
+            <div class="game-icon-box" aria-hidden="true">${esc(g.icon || "🎮")}</div>
+            <div class="game-best-box">
+              <span class="rank-chip ${rankClass}">${esc(rankLabel)}</span>
+              <span class="game-best-score">${esc(bestScoreTxt)}</span>
+            </div>
+          </div>
+          <h3 class="game-card-title">${esc(g.title)}</h3>
+          <span class="game-domain-tag">${esc(g.domain || "")}</span>
+          <p class="game-card-desc">${renderMath(g.description || "")}</p>
+          <div class="game-card-actions">
+            <button type="button" class="btn btn-soft" data-lesson-game="${esc(g.id)}">
+              ▶ 30秒ミニ講義を見て遊ぶ
+            </button>
+            <button type="button" class="btn btn-cta" data-quick-game="${esc(g.id)}">
+              ⚡ すぐ遊ぶ
+            </button>
+          </div>
+        </article>
+      `;
+    }).join("");
+
+    main.innerHTML = `
+      <section class="player-banner" aria-label="プレイヤーと相棒ステータス">
+        <div class="partner-welcome">
+          <div class="partner-avatar-circle" title="${esc(avatar.name)}">${esc(avatar.icon || "🫧")}</div>
+          <div class="partner-speech">
+            <div class="partner-name-row">
+              <strong>${esc(avatar.name)}</strong>
+              <span class="partner-role-tag">🤝 いまの相棒</span>
+              <button type="button" class="btn btn-sm btn-secondary" id="btn-change-partner">相棒をかえる</button>
+            </div>
+            <div class="partner-message">「${esc(cheer)}」</div>
+          </div>
+        </div>
+
+        <div class="player-stats-side">
+          <form class="player-name-form" id="player-name-form">
+            <label class="player-name-label" for="input-class-name">クラス</label>
+            <input
+              id="input-class-name"
+              class="player-class-input"
+              type="text"
+              maxlength="12"
+              value="${esc(state.progress.class_name)}"
+              placeholder="1年A組"
+              title="クラス名（例: 1年A組）"
+            >
+            <label class="player-name-label" for="input-player-name">名前</label>
+            <input
+              id="input-player-name"
+              class="player-name-input"
+              type="text"
+              maxlength="18"
+              value="${esc(state.progress.player_name)}"
+              placeholder="なまえを入力"
+            >
+            <button type="submit" class="btn btn-sm btn-primary">保存</button>
+          </form>
+
+          <div class="xp-bar-block">
+            <div class="xp-meta">
+              <span>⭐ レベル <strong>Lv.${xpInfo.level}</strong>（次のLvまで ${xpInfo.needed - xpInfo.current} XP）</span>
+              <span class="xp-meta-badges">
+                <span>🪙 ${state.progress.coins}</span>
+                <span class="streak-chip">🔥 連続 ${state.progress.streak}回</span>
+              </span>
+            </div>
+            <div class="xp-track" role="progressbar" aria-valuenow="${xpInfo.pct}" aria-valuemin="0" aria-valuemax="100">
+              <div class="xp-fill" style="width: ${xpInfo.pct}%;"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="arcade-controls-bar" aria-label="難易度とモード選択">
+        <div class="control-group">
+          <span class="control-label">難易度</span>
+          <div class="segmented-control" role="group" aria-label="難易度セレクター">
+            ${levelBtnsHtml}
+          </div>
+        </div>
+
+        <div class="control-group">
+          <span class="control-label">モード</span>
+          <div class="segmented-control" role="group" aria-label="モード切替">
+            ${modeBtnsHtml}
+          </div>
+        </div>
+      </section>
+
+      <section aria-label="6大数学ゲーム一覧">
+        <div class="section-heading">
+          <h1>🕹️ 6大数学アーケード</h1>
+          <span class="section-sub">選択中：<strong>${esc(levelMeta.label)}</strong>（${esc(levelMeta.desc)}）</span>
+        </div>
+        <div class="games-grid">
+          ${cardsHtml}
+        </div>
+      </section>
+    `;
+
+    // Bind events
+    const nameForm = main.querySelector("#player-name-form");
+    if (nameForm) {
+      nameForm.addEventListener("submit", async function (e) {
+        e.preventDefault();
+        const classInp = main.querySelector("#input-class-name");
+        const inp = main.querySelector("#input-player-name");
+        const nextClass = (classInp ? classInp.value : "").trim() || "1年A組";
+        const nextName = (inp ? inp.value : "").trim() || "チャレンジャー";
+        state.progress.class_name = nextClass;
+        state.progress.player_name = nextName;
+        playSfx("click");
+        await saveSettings({ class_name: nextClass, player_name: nextName });
+        showToast(`プロフィールを「${nextClass} ${nextName}」で保存しました！`);
+      });
+    }
+
+    const changePartnerBtn = main.querySelector("#btn-change-partner");
+    if (changePartnerBtn) {
+      changePartnerBtn.addEventListener("click", function () {
+        playSfx("click");
+        navigate("gacha");
+      });
+    }
+
+    main.querySelectorAll("[data-level]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        playSfx("click");
+        state.selectedLevel = Number(btn.getAttribute("data-level"));
+        renderLobby();
+      });
+    });
+
+    main.querySelectorAll("[data-mode]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        playSfx("click");
+        state.selectedMode = btn.getAttribute("data-mode") || "challenge";
+        renderLobby();
+      });
+    });
+
+    main.querySelectorAll("[data-lesson-game]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        playSfx("click");
+        openMiniLessonModal(btn.getAttribute("data-lesson-game"));
+      });
+    });
+
+    main.querySelectorAll("[data-quick-game]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        playSfx("click");
+        launchGame(btn.getAttribute("data-quick-game"), state.selectedLevel, state.selectedMode);
+      });
+    });
+  }
+
+  // ==========================================================================
+  // 30-Second Intuitive Mini-Lesson Modal
+  // ==========================================================================
+  function extractLessonData(gameMeta, level, backendLesson) {
+    const lvKey = String(level);
+    const fromBackend =
+      backendLesson ||
+      (gameMeta.mini_lessons && (gameMeta.mini_lessons[lvKey] || gameMeta.mini_lessons[level])) ||
+      null;
+    const fallback = (gameMeta.fallbackLessons && gameMeta.fallbackLessons[level]) || {
+      title: `${gameMeta.title} のコツ`,
+      rules: [
+        "画面のヒントや図をよく見て直感で考えよう！",
+        "連続正解するとコンボボーナスでスコア＆コインがアップ！",
+        "まちがえても「リベンジ道場」でいつでも復習できるよ！"
+      ],
+      example: "まずは気軽に1問チャレンジしてみよう！"
+    };
+
+    const src = fromBackend || fallback;
+    let rules = src.rules || src.points || src.steps || src.lines || fallback.rules;
+    if (typeof rules === "string") {
+      rules = rules.split(/\n+/).map(function (s) { return s.trim(); }).filter(Boolean);
+    }
+    if (!Array.isArray(rules) || rules.length === 0) {
+      rules = fallback.rules;
+    }
+
+    let exampleHtml = "";
+    if (src.example && typeof src.example === "object") {
+      const parts = [];
+      if (src.example.question || src.example.prompt) {
+        parts.push(`<div><strong>例題：</strong>${renderMath(src.example.question || src.example.prompt)}</div>`);
+      }
+      if (Array.isArray(src.example.steps)) {
+        src.example.steps.forEach(function (stepLine, si) {
+          parts.push(`<div>STEP ${si + 1}：${renderMath(stepLine)}</div>`);
+        });
+      } else if (src.example.steps || src.example.solution) {
+        parts.push(`<div>${renderMath(src.example.steps || src.example.solution)}</div>`);
+      }
+      if (src.example.answer) {
+        parts.push(`<div><strong>答え：</strong>${renderMath(src.example.answer)}</div>`);
+      }
+      exampleHtml = parts.join("");
+    } else {
+      exampleHtml = renderMath(src.example || fallback.example);
+    }
+
+    return {
+      title: src.title || fallback.title,
+      rules: rules.slice(0, 4),
+      exampleHtml: exampleHtml
+    };
+  }
+
+  function renderLessonModalContent(gameMeta, level, backendLesson) {
+    const modal = document.getElementById("mini-lesson-modal");
+    if (!modal) return;
+    const levelMeta = getLevelMeta(level);
+    const lesson = extractLessonData(gameMeta, level, backendLesson);
+
+    const iconEl = document.getElementById("mini-lesson-icon");
+    const lvEl = document.getElementById("mini-lesson-level");
+    const titleEl = document.getElementById("mini-lesson-title");
+    const bodyEl = document.getElementById("mini-lesson-body");
+
+    if (iconEl) iconEl.textContent = gameMeta.icon || "📖";
+    if (lvEl) lvEl.textContent = `${levelMeta.label} ・ 30秒直感ミニ講義`;
+    if (titleEl) titleEl.textContent = lesson.title;
+
+    if (bodyEl) {
+      const rulesHtml = lesson.rules.map(function (r, idx) {
+        return `
+          <li class="lesson-rule-item">
+            <span class="lesson-rule-num">${idx + 1}</span>
+            <span>${renderMath(r)}</span>
+          </li>
+        `;
+      }).join("");
+
+      bodyEl.innerHTML = `
+        <ul class="lesson-rules-list">${rulesHtml}</ul>
+        <div class="lesson-example-box">
+          <div class="lesson-example-label">💡 ひと目でわかる具体例</div>
+          <div class="lesson-example-body">${lesson.exampleHtml}</div>
+        </div>
+      `;
+    }
+  }
+
+  function openMiniLessonModal(gameId) {
+    const modal = document.getElementById("mini-lesson-modal");
+    if (!modal) return;
+    const gameMeta = getGameMeta(gameId);
+    const level = state.selectedLevel;
+    state.lessonTargetGameId = gameId;
+
+    renderLessonModalContent(gameMeta, level, null);
+    modal.hidden = false;
+
+    // Prefetch game pack so backend mini_lesson updates cleanly & launch is instant!
+    const packKey = `${gameId}:${level}`;
+    apiJson(`/api/game/pack?game_id=${encodeURIComponent(gameId)}&level=${encodeURIComponent(level)}&count=10`)
+      .then(function (pack) {
+        state.prefetchedPack = { key: packKey, pack: pack };
+        if (!modal.hidden && state.lessonTargetGameId === gameId && pack && pack.mini_lesson) {
+          renderLessonModalContent(gameMeta, level, pack.mini_lesson);
+        }
+      })
+      .catch(function () {
+        // Fallback lesson is already shown
+      });
+  }
+
+  function closeMiniLessonModal() {
+    const modal = document.getElementById("mini-lesson-modal");
+    if (modal) modal.hidden = true;
+    state.lessonTargetGameId = null;
+  }
+
+  // ==========================================================================
+  // View 2: Game Execution Host
+  // ==========================================================================
+  async function fetchProblemPack(gameId, level, count) {
+    const c = count || 10;
+    const key = `${gameId}:${level}`;
+    if (state.prefetchedPack && state.prefetchedPack.key === key) {
+      const cached = state.prefetchedPack.pack;
+      state.prefetchedPack = null;
+      return cached;
+    }
+    return apiJson(`/api/game/pack?game_id=${encodeURIComponent(gameId)}&level=${encodeURIComponent(level)}&count=${encodeURIComponent(c)}`);
+  }
+
+  async function launchGame(gameId, level, mode) {
+    destroyActiveGame();
+    closeMiniLessonModal();
+
+    const gameMeta = getGameMeta(gameId);
+    const levelMeta = getLevelMeta(level);
+    const modeMeta = MODES.find(function (m) { return m.id === mode; }) || MODES[0];
+    const avatar = getActiveAvatarObj();
+
+    state.view = "playing";
+    updateHeaderHud();
+
+    const main = document.getElementById("app-main");
+    if (!main) return;
+
+    main.innerHTML = `
+      <div class="game-host-bar">
+        <div class="game-host-left">
+          <button type="button" class="btn btn-sm btn-secondary" id="btn-exit-game">← ロビーへ戻る</button>
+          <span class="game-host-title">${esc(gameMeta.icon)} ${esc(gameMeta.title)}</span>
+          <span class="host-meta-tag">${esc(levelMeta.label)}</span>
+          <span class="host-mode-tag">${esc(modeMeta.label)}</span>
+        </div>
+        <div class="game-host-partner" title="${esc(avatar.cheer_quote || "")}">
+          <span>${esc(avatar.icon || "🫧")}</span>
+          <span>${esc(avatar.name)}が応援中！</span>
+        </div>
+      </div>
+      <div class="game-stage-container" id="game-stage-container">
+        <div class="loading-shell">
+          <div class="loading-spinner" aria-hidden="true"></div>
+          <p>${esc(gameMeta.title)} の問題を準備しています...</p>
+        </div>
+      </div>
+    `;
+
+    const exitBtn = main.querySelector("#btn-exit-game");
+    if (exitBtn) {
+      exitBtn.addEventListener("click", function () {
+        playSfx("click");
+        destroyActiveGame();
+        navigate("lobby");
+      });
+    }
+
+    const stage = main.querySelector("#game-stage-container");
+    try {
+      const pack = await fetchProblemPack(gameId, level, 10);
+      // Verify user didn't navigate away while loading
+      if (state.view !== "playing" || !document.getElementById("game-stage-container")) {
+        return;
+      }
+
+      const problems = Array.isArray(pack.problems) ? pack.problems : [];
+      const modGlobalName = gameMeta.globalName;
+      const mod = global[modGlobalName];
+
+      if (!mod || typeof mod.mount !== "function") {
+        stage.innerHTML = `
+          <div class="empty-state-card">
+            <div class="empty-state-icon">🔧</div>
+            <h2>ゲームモジュールを読み込めませんでした</h2>
+            <p>「${esc(gameMeta.title)}」（<code>${esc(modGlobalName)}</code>）が見つかりません。</p>
+            <button type="button" class="btn btn-primary" id="btn-err-back">ロビーへ戻る</button>
+          </div>
+        `;
+        const backBtn = stage.querySelector("#btn-err-back");
+        if (backBtn) backBtn.addEventListener("click", function () { navigate("lobby"); });
+        return;
+      }
+
+      stage.innerHTML = "";
+
+      const config = {
+        gameId: gameId,
+        level: Number(level),
+        mode: mode,
+        problems: problems,
+        avatar: {
+          id: avatar.id,
+          name: avatar.name,
+          icon: avatar.icon,
+          color: avatar.color || "#0284c7"
+        },
+        renderMath: renderMath,
+        sfx: global.ArcadeSFX,
+        fetchMoreProblems: async function () {
+          const nextPack = await apiJson(
+            `/api/game/pack?game_id=${encodeURIComponent(gameId)}&level=${encodeURIComponent(level)}&count=10`
+          );
+          return Array.isArray(nextPack.problems) ? nextPack.problems : [];
+        }
+      };
+
+      const callbacks = {
+        onFinish: function (summary) {
+          handleGameFinish(summary, gameId, level, mode);
+        },
+        onExit: function () {
+          destroyActiveGame();
+          navigate("lobby");
+        }
+      };
+
+      const handle = mod.mount(stage, config, callbacks);
+      state.activeGame = {
+        gameId: gameId,
+        level: Number(level),
+        mode: mode,
+        handle: handle || null
+      };
+    } catch (err) {
+      if (stage) {
+        stage.innerHTML = `
+          <div class="empty-state-card">
+            <div class="empty-state-icon">⚠️</div>
+            <h2>問題パックの取得に失敗しました</h2>
+            <p>${esc(err.message || String(err))}</p>
+            <div class="result-actions">
+              <button type="button" class="btn btn-primary" id="btn-retry-load">もう一度読み込む</button>
+              <button type="button" class="btn btn-secondary" id="btn-back-lobby">ロビーへ戻る</button>
+            </div>
+          </div>
+        `;
+        stage.querySelector("#btn-retry-load")?.addEventListener("click", function () {
+          launchGame(gameId, level, mode);
+        });
+        stage.querySelector("#btn-back-lobby")?.addEventListener("click", function () {
+          navigate("lobby");
+        });
+      }
+    }
+  }
+
+  // ==========================================================================
+  // View 3: Dramatic Result Screen
+  // ==========================================================================
+  async function handleGameFinish(rawSummary, fallbackGameId, fallbackLevel, fallbackMode) {
+    destroyActiveGame();
+
+    const s = rawSummary && typeof rawSummary === "object" ? rawSummary : {};
+    const payload = {
+      game_id: s.game_id || fallbackGameId,
+      level: s.level != null ? Number(s.level) : Number(fallbackLevel),
+      mode: s.mode || fallbackMode || "challenge",
+      score: Math.max(0, Number(s.score || 0)),
+      max_combo: Math.max(0, Number(s.max_combo || 0)),
+      correct_count: Math.max(0, Number(s.correct_count || 0)),
+      total_count: Math.max(0, Number(s.total_count || 0)),
+      class_name: state.progress.class_name || "1年A組",
+      player_name: state.progress.player_name || "チャレンジャー",
+      mistakes: Array.isArray(s.mistakes) ? s.mistakes : []
+    };
+
+    let serverResp = {};
+    try {
+      serverResp = await apiJson("/api/progress/result", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload)
+      });
+      if (serverResp && (serverResp.progress || typeof serverResp.coins === "number")) {
+        normalizeProgress(serverResp);
+      } else {
+        const fresh = await apiJson("/api/progress");
+        normalizeProgress(fresh);
+      }
+    } catch (_err) {
+      // Fallback local update if server request fails
+    }
+
+    const rank =
+      serverResp.rank ||
+      computeFallbackRank(payload.correct_count, payload.total_count, payload.score);
+    const coinsEarned = Number(
+      serverResp.coins_earned != null
+        ? serverResp.coins_earned
+        : (serverResp.earned_coins != null ? serverResp.earned_coins : Math.max(15, Math.round(payload.score / 25)))
+    );
+    const xpEarned = Number(
+      serverResp.xp_earned != null
+        ? serverResp.xp_earned
+        : (serverResp.earned_xp != null ? serverResp.earned_xp : Math.max(20, payload.correct_count * 12))
+    );
+    const isNewBest = Boolean(serverResp.is_new_best || serverResp.new_best);
+    const leveledUp = Boolean(serverResp.leveled_up || serverResp.level_up);
+
+    state.lastResult = {
+      summary: payload,
+      rank: rank,
+      coinsEarned: coinsEarned,
+      xpEarned: xpEarned,
+      isNewBest: isNewBest,
+      leveledUp: leveledUp
+    };
+
+    state.view = "result";
+    updateHeaderHud();
+    playSfx(rank === "S" ? "rank_s" : "clear");
+    renderResultScreen();
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
+  function renderResultScreen() {
+    const main = document.getElementById("app-main");
+    const res = state.lastResult;
+    if (!main || !res) {
+      navigate("lobby");
+      return;
+    }
+
+    const s = res.summary;
+    const gameMeta = getGameMeta(s.game_id);
+    const levelMeta = getLevelMeta(s.level);
+    const avatar = getActiveAvatarObj();
+    const accuracy = s.total_count > 0 ? Math.round((s.correct_count / s.total_count) * 100) : 0;
+
+    const rankMessages = {
+      S: "パーフェクト級の輝き！きみは数学マスターだ！",
+      A: "すばらしい集中力！あと少しでSランクに手が届くよ！",
+      B: "ナイスファイト！コツがつかめてきたね！",
+      C: "チャレンジ完了！間違えた問題をチェックすれば次はもっと伸びるよ！"
+    };
+
+    const mistakesHtml =
+      s.mistakes.length > 0
+        ? `
+          <div class="mistake-review-section">
+            <h3>📖 まちがえた問題のやさしい解説（${s.mistakes.length}問・🔥リベンジ道場に登録しました）</h3>
+            <div class="mistake-list">
+              ${s.mistakes.map(function (m) {
+                return `
+                  <div class="mistake-item">
+                    <div class="mistake-prompt">${renderMath(m.prompt || m.topic || "")}</div>
+                    <div class="mistake-answers">
+                      <span class="ans-wrong">あなたの答え：${renderMath(m.user_answer != null ? m.user_answer : "—")}</span>
+                      <span class="ans-correct">正解：${renderMath(m.expected != null ? m.expected : "—")}</span>
+                    </div>
+                    <div class="mistake-explain">
+                      ${m.explanation ? renderMath(m.explanation) : (m.hint ? renderMath(m.hint) : "もう一度じっくり計算の手順をたしかめてみよう！")}
+                    </div>
+                  </div>
+                `;
+              }).join("")}
+            </div>
+          </div>
+        `
+        : `
+          <div class="mistake-review-section">
+            <h3>✨ ノーミス・パーフェクト！</h3>
+            <p class="section-sub">まちがえた問題はありませんでした。この調子で次のレベルにも挑戦しよう！</p>
+          </div>
+        `;
+
+    main.innerHTML = `
+      <section class="result-panel" aria-label="ゲーム結果">
+        <div class="result-hero">
+          <div class="result-headline">
+            <div class="result-kicker">${esc(gameMeta.icon)} ${esc(gameMeta.title)} ・ ${esc(levelMeta.label)}</div>
+            <h1 class="result-title">ステージクリア！</h1>
+            <p class="section-sub">${esc(rankMessages[res.rank] || rankMessages.B)}</p>
+            <div class="result-celebrations">
+              ${res.isNewBest ? '<span class="celebrate-tag celebrate-best">🏆 自己ベスト更新！</span>' : ""}
+              ${res.leveledUp ? `<span class="celebrate-tag celebrate-levelup">⬆️ レベルアップ！ Lv.${state.progress.level}</span>` : ""}
+            </div>
+          </div>
+          <div class="rank-stamp rank-${esc(res.rank)}" aria-label="${esc(res.rank)}ランク">
+            <span class="rank-stamp-label">RANK</span>
+            <span class="rank-stamp-letter">${esc(res.rank)}</span>
+          </div>
+        </div>
+
+        <div class="result-stats-grid">
+          <div class="result-stat-box">
+            <div class="result-stat-label">スコア</div>
+            <div class="result-stat-val">${s.score.toLocaleString()}</div>
+            <div class="result-stat-sub">pt</div>
+          </div>
+          <div class="result-stat-box">
+            <div class="result-stat-label">最大コンボ</div>
+            <div class="result-stat-val">${s.max_combo}</div>
+            <div class="result-stat-sub">連続正解</div>
+          </div>
+          <div class="result-stat-box">
+            <div class="result-stat-label">正答率</div>
+            <div class="result-stat-val">${accuracy}%</div>
+            <div class="result-stat-sub">${s.correct_count} / ${s.total_count} 問</div>
+          </div>
+          <div class="result-stat-box">
+            <div class="result-stat-label">獲得リワード</div>
+            <div class="result-stat-val">+${res.coinsEarned} 🪙</div>
+            <div class="result-stat-sub">+${res.xpEarned} XP</div>
+          </div>
+        </div>
+
+        <div class="result-partner-cheer">
+          <span style="font-size: 1.75rem;">${esc(avatar.icon || "🫧")}</span>
+          <span><strong>${esc(avatar.name)}：</strong>「${esc(avatar.cheer_quote || "おつかれさま！次はガチャも回してみよう！")}」</span>
+        </div>
+
+        <div class="result-actions">
+          <button type="button" class="btn btn-cta btn-lg" id="btn-result-replay">🔄 もう1回遊ぶ</button>
+          <button type="button" class="btn btn-primary btn-lg" id="btn-result-gacha">🎰 ガチャを回す（🪙 ${state.progress.coins}）</button>
+          <button type="button" class="btn btn-secondary btn-lg" id="btn-result-lobby">🕹️ ロビーへ戻る</button>
+        </div>
+
+        ${mistakesHtml}
+      </section>
+    `;
+
+    main.querySelector("#btn-result-replay")?.addEventListener("click", function () {
+      playSfx("click");
+      launchGame(s.game_id, s.level, s.mode);
+    });
+    main.querySelector("#btn-result-gacha")?.addEventListener("click", function () {
+      playSfx("click");
+      navigate("gacha");
+    });
+    main.querySelector("#btn-result-lobby")?.addEventListener("click", function () {
+      playSfx("click");
+      navigate("lobby");
+    });
+  }
+
+  // ==========================================================================
+  // View 4: 24-Character Math Gacha & Encyclopedia
+  // ==========================================================================
+  async function loadGachaCatalog() {
+    try {
+      const data = await apiJson("/api/gacha/catalog");
+      const chars = data.characters || data.catalog || [];
+      if (Array.isArray(chars) && chars.length > 0) {
+        state.gacha.characters = chars;
+      }
+      const owned = data.owned_ids || data.unlocked_chars || state.progress.unlocked_chars || [];
+      state.gacha.ownedIds = Array.isArray(owned) ? owned.slice() : [];
+      state.progress.unlocked_chars = state.gacha.ownedIds.slice();
+      if (typeof data.coins === "number") {
+        state.progress.coins = data.coins;
+      }
+      if (typeof data.cost === "number") {
+        state.gacha.cost = data.cost;
+      }
+      if (data.active_avatar) {
+        state.progress.active_avatar = data.active_avatar;
+      }
+      updateHeaderHud();
+    } catch (_err) {
+      // Keep cached data if request fails
+    }
+  }
+
+  async function renderGachaView() {
+    const main = document.getElementById("app-main");
+    if (!main) return;
+
+    if (state.gacha.characters.length === 0) {
+      main.innerHTML = `<div class="loading-shell"><div class="loading-spinner"></div><p>キャラ図鑑を読み込んでいます...</p></div>`;
+    }
+    await loadGachaCatalog();
+    if (state.view !== "gacha") return;
+    paintGachaView();
+  }
+
+  function paintGachaView() {
+    const main = document.getElementById("app-main");
+    if (!main) return;
+
+    const chars = state.gacha.characters;
+    const ownedSet = new Set(state.gacha.ownedIds);
+    const activeId = typeof state.progress.active_avatar === "string"
+      ? state.progress.active_avatar
+      : (state.progress.active_avatar && state.progress.active_avatar.id) || "";
+    const cost = state.gacha.cost || 100;
+    const canPull = !state.gacha.pulling && state.progress.coins >= cost;
+
+    let stageInnerHtml = `
+      <div class="gacha-capsule" id="gacha-capsule" aria-hidden="true"></div>
+      <p style="font-weight:800; margin-bottom:0.2rem;">カプセルを回して数学キャラを集めよう！</p>
+      <p style="font-size:0.82rem; color:var(--ink-muted);">未所持キャラが出やすい親切設計・重複時はコイン還元！</p>
+    `;
+
+    if (state.gacha.pulling) {
+      stageInnerHtml = `
+        <div class="gacha-capsule spinning" id="gacha-capsule" aria-hidden="true"></div>
+        <p style="font-weight:900; color:var(--warm);">ガチャガチャ回転中... だれが出るかな！？</p>
+      `;
+    } else if (state.gacha.lastPull && state.gacha.lastPull.character) {
+      const p = state.gacha.lastPull;
+      const ch = p.character;
+      const trivia = ch.math_trivia || ch.trivia || ch.description || "";
+      const isPartner = ch.id === activeId;
+      stageInnerHtml = `
+        <div class="gacha-reveal">
+          <div style="display:flex; justify-content:center; gap:0.45rem; flex-wrap:wrap; margin-bottom:0.2rem;">
+            <span class="rarity-badge rarity-${esc(ch.rarity || "N")}">${esc(ch.rarity || "N")}</span>
+            ${p.is_new
+              ? '<span class="rarity-badge rarity-SSR">✨ NEW!</span>'
+              : `<span class="rarity-badge rarity-R">重複ボーナス +${p.refund_coins || 0} 🪙</span>`}
+          </div>
+          <div class="gacha-reveal-icon">${esc(ch.icon || "🌟")}</div>
+          <div class="gacha-reveal-name">${esc(ch.name)}</div>
+          <div class="gacha-reveal-trivia">💡 ${esc(trivia)}</div>
+          <button type="button" class="btn btn-sm ${isPartner ? "btn-success" : "btn-primary"}" id="btn-set-pulled-partner" data-char-id="${esc(ch.id)}">
+            ${isPartner ? "⭐ 現在の相棒です" : "🤝 相棒（アバター）にセット！"}
+          </button>
+        </div>
+      `;
+    }
+
+    const filters = [
+      { id: "all", label: `すべて (${chars.length})` },
+      { id: "owned", label: `所持済み (${ownedSet.size})` },
+      { id: "SSR", label: "SSR" },
+      { id: "SR", label: "SR" },
+      { id: "R", label: "R" },
+      { id: "N", label: "N" },
+    ];
+
+    const filteredChars = chars.filter(function (c) {
+      if (state.gacha.filter === "all") return true;
+      if (state.gacha.filter === "owned") return ownedSet.has(c.id);
+      return c.rarity === state.gacha.filter;
+    });
+
+    const gridHtml = filteredChars.map(function (c) {
+      const owned = ownedSet.has(c.id);
+      const isPartner = owned && c.id === activeId;
+      const trivia = c.math_trivia || c.trivia || c.description || "";
+
+      if (!owned) {
+        return `
+          <article class="char-card locked" aria-label="未所持キャラクター">
+            <div class="char-card-head">
+              <span class="rarity-badge rarity-${esc(c.rarity || "N")}">${esc(c.rarity || "N")}</span>
+              <span style="font-size:0.74rem; color:var(--ink-muted); font-weight:700;">未所持</span>
+            </div>
+            <div class="char-emoji" aria-hidden="true">❓</div>
+            <div class="char-name">？？？</div>
+            <div class="char-trivia">ガチャを回して仲間にすると、数学豆知識が解放されるよ！</div>
+          </article>
+        `;
+      }
+
+      return `
+        <article class="char-card owned${isPartner ? " active-partner" : ""}" data-select-char="${esc(c.id)}">
+          <div class="char-card-head">
+            <span class="rarity-badge rarity-${esc(c.rarity || "N")}">${esc(c.rarity || "N")}</span>
+            <span style="font-size:0.74rem; font-weight:800; color:${isPartner ? "var(--success)" : "var(--ink-muted)"};">
+              ${isPartner ? "⭐ 相棒中" : esc(c.title || "仲間")}
+            </span>
+          </div>
+          <div class="char-emoji">${esc(c.icon || "🌟")}</div>
+          <div class="char-name">${esc(c.name)}</div>
+          <div class="char-trivia">💡 ${esc(trivia)}</div>
+          <button type="button" class="char-partner-btn" data-select-char="${esc(c.id)}">
+            ${isPartner ? "⭐ 現在の相棒" : "🤝 相棒にセット"}
+          </button>
+        </article>
+      `;
+    }).join("");
+
+    main.innerHTML = `
+      <section class="gacha-machine-panel" aria-label="数学キャラガチャマシン">
+        <div class="gacha-controls">
+          <h1>🎰 数学キャラガチャ＆図鑑</h1>
+          <p class="section-sub">ゲームで貯めたコインで全24体の数学キャラをゲット！仲間にしたキャラは「相棒アバター」にセットして応援してもらえるよ。</p>
+          <div class="gacha-summary-row">
+            <span class="gacha-stat-pill">🪙 所持コイン：<strong>${state.progress.coins}</strong></span>
+            <span class="gacha-stat-pill">📖 図鑑コンプ：<strong>${ownedSet.size} / ${chars.length || 24}</strong> 体</span>
+          </div>
+          <button type="button" class="btn btn-cta btn-lg" id="btn-pull-gacha" ${canPull ? "" : "disabled"}>
+            🪙 ${cost}コインでガチャを回す！
+          </button>
+          ${state.progress.coins < cost
+            ? `<p style="margin-top:0.55rem; font-size:0.84rem; color:var(--ink-muted); font-weight:700;">あと ${cost - state.progress.coins} コイン必要です。ゲームやリベンジ道場でコインを集めよう！</p>`
+            : ""}
+        </div>
+
+        <div class="gacha-stage" aria-live="polite">
+          ${stageInnerHtml}
+        </div>
+      </section>
+
+      <section aria-label="キャラクター図鑑一覧">
+        <div class="section-heading">
+          <h2>📖 キャラクター図鑑（全${chars.length || 24}体）</h2>
+          <div class="catalog-filters">
+            ${filters.map(function (f) {
+              const active = state.gacha.filter === f.id ? " active" : "";
+              return `<button type="button" class="seg-btn${active}" data-gacha-filter="${esc(f.id)}">${esc(f.label)}</button>`;
+            }).join("")}
+          </div>
+        </div>
+        <div class="catalog-grid">
+          ${gridHtml || '<p class="section-sub">該当するキャラクターはいません。</p>'}
+        </div>
+      </section>
+    `;
+
+    // Bind pull button
+    const pullBtn = main.querySelector("#btn-pull-gacha");
+    if (pullBtn) {
+      pullBtn.addEventListener("click", handleGachaPull);
+    }
+
+    // Bind set partner on revealed char
+    const setPulledBtn = main.querySelector("#btn-set-pulled-partner");
+    if (setPulledBtn) {
+      setPulledBtn.addEventListener("click", function () {
+        const cid = setPulledBtn.getAttribute("data-char-id");
+        if (cid) selectPartnerAvatar(cid);
+      });
+    }
+
+    // Bind filter buttons
+    main.querySelectorAll("[data-gacha-filter]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        playSfx("click");
+        state.gacha.filter = btn.getAttribute("data-gacha-filter") || "all";
+        paintGachaView();
+      });
+    });
+
+    // Bind owned character cards
+    main.querySelectorAll(".char-card.owned").forEach(function (card) {
+      card.addEventListener("click", function () {
+        const cid = card.getAttribute("data-select-char");
+        if (cid) selectPartnerAvatar(cid);
+      });
+    });
+  }
+
+  async function handleGachaPull() {
+    if (state.gacha.pulling) return;
+    const cost = state.gacha.cost || 100;
+    if (state.progress.coins < cost) {
+      showToast("コインが足りません！ゲームを遊んでコインを貯めよう！");
+      return;
+    }
+
+    state.gacha.pulling = true;
+    playSfx("gacha");
+    paintGachaView();
+
+    const startTs = Date.now();
+    try {
+      const data = await apiJson("/api/gacha/pull", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({})
+      });
+
+      const elapsed = Date.now() - startTs;
+      const waitMs = Math.max(0, 820 - elapsed);
+      await new Promise(function (resolve) { setTimeout(resolve, waitMs); });
+
+      state.gacha.pulling = false;
+      if (data.ok === false) {
+        showToast(data.error || "ガチャに失敗しました。");
+        paintGachaView();
+        return;
+      }
+
+      if (typeof data.coins === "number") {
+        state.progress.coins = data.coins;
+      }
+      if (data.character && data.character.id) {
+        if (!state.gacha.ownedIds.includes(data.character.id)) {
+          state.gacha.ownedIds.push(data.character.id);
+        }
+        state.progress.unlocked_chars = state.gacha.ownedIds.slice();
+      }
+      state.gacha.lastPull = {
+        character: data.character,
+        is_new: Boolean(data.is_new),
+        refund_coins: Number(data.refund_coins || 0)
+      };
+
+      updateHeaderHud();
+      if (data.character && (data.character.rarity === "SSR" || data.character.rarity === "SR")) {
+        playSfx("rank_s");
+      } else {
+        playSfx("combo");
+      }
+      paintGachaView();
+    } catch (err) {
+      state.gacha.pulling = false;
+      showToast("ガチャ通信エラー: " + (err.message || String(err)));
+      paintGachaView();
+    }
+  }
+
+  async function selectPartnerAvatar(charId) {
+    state.progress.active_avatar = charId;
+    playSfx("combo");
+    await saveSettings({ active_avatar: charId });
+    const avatar = getActiveAvatarObj();
+    showToast(`${avatar.icon} ${avatar.name} を相棒にセットしました！`);
+    if (state.view === "gacha") {
+      paintGachaView();
+    }
+  }
+
+  // ==========================================================================
+  // View 5: Revenge Dojo (苦手リベンジ道場)
+  // ==========================================================================
+  function normalizeMathAnswer(str) {
+    return String(str == null ? "" : str)
+      .replace(/\$/g, "")
+      .replace(/[０-９]/g, function (s) { return String.fromCharCode(s.charCodeAt(0) - 0xfee0); })
+      .replace(/[Ａ-Ｚａ-ｚ]/g, function (s) { return String.fromCharCode(s.charCodeAt(0) - 0xfee0); })
+      .replace(/[−ー―‐]/g, "-")
+      .replace(/＋/g, "+")
+      .replace(/\s+/g, "")
+      .replace(/\\circ|°/g, "")
+      .replace(/\\pi/g, "π")
+      .replace(/\\sqrt\{([^}]+)\}/g, "√$1")
+      .replace(/^\+/, "")
+      .toLowerCase();
+  }
+
+  async function renderRevengeView() {
+    const main = document.getElementById("app-main");
+    if (!main) return;
+
+    try {
+      const fresh = await apiJson("/api/progress");
+      normalizeProgress(fresh);
+      updateHeaderHud();
+    } catch (_err) {}
+
+    if (state.view !== "revenge") return;
+
+    const bank = getUnresolvedRevenge();
+    const filtered = state.revengeFilter === "all"
+      ? bank
+      : bank.filter(function (item) { return item.game_id === state.revengeFilter; });
+
+    const gameFilterBtns = [
+      `<button type="button" class="seg-btn${state.revengeFilter === "all" ? " active" : ""}" data-rev-filter="all">すべて (${bank.length})</button>`
+    ].concat(
+      state.games.map(function (g) {
+        const cnt = bank.filter(function (i) { return i.game_id === g.id; }).length;
+        if (cnt === 0) return "";
+        const active = state.revengeFilter === g.id ? " active" : "";
+        return `<button type="button" class="seg-btn${active}" data-rev-filter="${esc(g.id)}">${esc(g.icon)} ${esc(g.title)} (${cnt})</button>`;
+      })
+    ).join("");
+
+    const cardsHtml =
+      filtered.length === 0
+        ? `
+          <div class="empty-state-card">
+            <div class="empty-state-icon">🌟</div>
+            <h2>弱点ゼロ！すばらしい！</h2>
+            <p class="section-sub">いまリベンジ道場に残っている問題はありません。新しいゲームや上のレベルに挑戦してみよう！</p>
+            <div class="result-actions">
+              <button type="button" class="btn btn-primary btn-lg" id="btn-rev-go-lobby">🕹️ ゲームロビーへ行く</button>
+            </div>
+          </div>
+        `
+        : filtered.map(function (item, idx) {
+            const gMeta = getGameMeta(item.game_id);
+            const itemId = item.id || `rev-${idx}`;
+            return `
+              <article class="revenge-card" data-rev-card="${esc(itemId)}">
+                <div class="revenge-card-meta">
+                  <div class="revenge-tags">
+                    <span class="host-meta-tag">${esc(gMeta.icon)} ${esc(gMeta.title)}</span>
+                    ${item.topic ? `<span class="game-domain-tag" style="margin:0;">${esc(item.topic)}</span>` : ""}
+                  </div>
+                  <span style="font-size:0.82rem; font-weight:700; color:var(--danger);">
+                    前回の答え：${renderMath(item.user_answer != null ? item.user_answer : "—")}
+                  </span>
+                </div>
+
+                <div class="revenge-prompt">${renderMath(item.prompt || "")}</div>
+
+                <div class="revenge-retry-row">
+                  <input
+                    type="text"
+                    class="revenge-input"
+                    data-rev-input="${esc(itemId)}"
+                    placeholder="もう一度チャレンジ！答えを入力"
+                  >
+                  <button type="button" class="btn btn-primary btn-sm" data-rev-check="${esc(itemId)}">✓ 答え合わせ</button>
+                  <button type="button" class="btn btn-secondary btn-sm" data-rev-toggle="${esc(itemId)}">💡 解説を見る</button>
+                </div>
+
+                <div class="revenge-feedback" data-rev-feedback="${esc(itemId)}"></div>
+
+                <div class="revenge-explanation-box" data-rev-explain="${esc(itemId)}" hidden>
+                  <div style="margin-bottom:0.35rem;">
+                    <strong>正解：</strong><span class="ans-correct">${renderMath(item.expected || "")}</span>
+                  </div>
+                  ${item.hint ? `<div style="margin-bottom:0.3rem;"><strong>ヒント：</strong>${renderMath(item.hint)}</div>` : ""}
+                  <div><strong>解説：</strong>${renderMath(item.explanation || "手順を1つずつ確認して解き直してみよう！")}</div>
+                </div>
+
+                <div>
+                  <button type="button" class="btn btn-success" data-rev-resolve="${esc(itemId)}">
+                    ✅ 克服した！（ボーナスコイン＆XP獲得！）
+                  </button>
+                </div>
+              </article>
+            `;
+          }).join("");
+
+    main.innerHTML = `
+      <section class="revenge-header-card">
+        <div>
+          <h1>🔥 苦手リベンジ道場</h1>
+          <p class="section-sub">ゲームでまちがえた問題がここに集まるよ！もう一度解いて「克服した！」を押すと <strong>ボーナスコイン＆XP</strong> ゲット！</p>
+        </div>
+        <div class="gacha-stat-pill">残りの弱点：<strong>${bank.length} 問</strong></div>
+      </section>
+
+      ${bank.length > 0 ? `<div class="catalog-filters">${gameFilterBtns}</div>` : ""}
+
+      <section class="revenge-grid">
+        ${cardsHtml}
+      </section>
+    `;
+
+    main.querySelector("#btn-rev-go-lobby")?.addEventListener("click", function () {
+      playSfx("click");
+      navigate("lobby");
+    });
+
+    main.querySelectorAll("[data-rev-filter]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        playSfx("click");
+        state.revengeFilter = btn.getAttribute("data-rev-filter") || "all";
+        renderRevengeView();
+      });
+    });
+
+    filtered.forEach(function (item, idx) {
+      const itemId = item.id || `rev-${idx}`;
+      const checkBtn = main.querySelector(`[data-rev-check="${CSS.escape(itemId)}"]`);
+      const toggleBtn = main.querySelector(`[data-rev-toggle="${CSS.escape(itemId)}"]`);
+      const resolveBtn = main.querySelector(`[data-rev-resolve="${CSS.escape(itemId)}"]`);
+      const inputEl = main.querySelector(`[data-rev-input="${CSS.escape(itemId)}"]`);
+      const fbEl = main.querySelector(`[data-rev-feedback="${CSS.escape(itemId)}"]`);
+      const expEl = main.querySelector(`[data-rev-explain="${CSS.escape(itemId)}"]`);
+
+      const doCheck = function () {
+        const userVal = inputEl ? inputEl.value.trim() : "";
+        if (!userVal) {
+          if (fbEl) fbEl.innerHTML = '<span style="color:var(--warm);">答えを入力するか「解説を見る」を押してね！</span>';
+          return;
+        }
+        const ok = normalizeMathAnswer(userVal) === normalizeMathAnswer(item.expected || "");
+        if (ok) {
+          playSfx("correct");
+          if (fbEl) fbEl.innerHTML = '<span style="color:var(--success);">🎉 大正解！「克服した！」ボタンを押してコインをゲットしよう！</span>';
+          if (expEl) expEl.hidden = false;
+        } else {
+          playSfx("wrong");
+          if (fbEl) fbEl.innerHTML = '<span style="color:var(--danger);">おしい！解説を見てからもう一度チャレンジしよう！</span>';
+          if (expEl) expEl.hidden = false;
+        }
+      };
+
+      if (checkBtn) checkBtn.addEventListener("click", doCheck);
+      if (inputEl) {
+        inputEl.addEventListener("keydown", function (e) {
+          if (e.key === "Enter") {
+            e.preventDefault();
+            doCheck();
+          }
+        });
+      }
+
+      if (toggleBtn && expEl) {
+        toggleBtn.addEventListener("click", function () {
+          playSfx("click");
+          expEl.hidden = !expEl.hidden;
+        });
+      }
+
+      if (resolveBtn) {
+        resolveBtn.addEventListener("click", async function () {
+          resolveBtn.disabled = true;
+          try {
+            const resp = await apiJson("/api/progress/revenge/resolve", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ id: item.id, mistake_id: item.id })
+            });
+            playSfx("combo");
+            const rewardCoins = Number(
+              resp.coins_earned != null ? resp.coins_earned : (resp.bonus_coins != null ? resp.bonus_coins : 20)
+            );
+            const rewardXp = Number(resp.xp_earned || 25);
+            if (resp && (resp.progress || typeof resp.coins === "number")) {
+              normalizeProgress(resp);
+            } else {
+              state.progress.revenge_bank = state.progress.revenge_bank.map(function (x) {
+                return x.id === item.id ? Object.assign({}, x, { resolved: true }) : x;
+              });
+              state.progress.coins += rewardCoins;
+            }
+            updateHeaderHud();
+            showToast(`🔥 弱点克服！+${rewardCoins}コイン＆+${rewardXp}XP 獲得！`);
+            renderRevengeView();
+          } catch (err) {
+            resolveBtn.disabled = false;
+            showToast("更新エラー: " + (err.message || String(err)));
+          }
+        });
+      }
+    });
+  }
+
+  // ==========================================================================
+  // View 6: Classroom Leaderboard
+  // ==========================================================================
+  async function renderLeaderboardView() {
+    const main = document.getElementById("app-main");
+    if (!main) return;
+
+    main.innerHTML = `<div class="loading-shell"><div class="loading-spinner"></div><p>クラスランキングを読み込んでいます...</p></div>`;
+
+    try {
+      state.leaderboard.data = await apiJson("/api/leaderboard");
+    } catch (_err) {
+      state.leaderboard.data = { overall: [], by_game: {} };
+    }
+
+    if (state.view !== "leaderboard") return;
+    paintLeaderboardView();
+  }
+
+  function extractLeaderboardRows(data, tab) {
+    if (!data || typeof data !== "object") return [];
+    if (tab === "overall") {
+      if (Array.isArray(data.overall)) return data.overall;
+      if (Array.isArray(data.leaderboard)) return data.leaderboard;
+      if (Array.isArray(data.entries)) return data.entries;
+      return [];
+    }
+    const byGame = data.by_game || data.games || {};
+    if (Array.isArray(byGame[tab])) return byGame[tab];
+    const all = data.overall || data.entries || [];
+    return all.filter(function (r) { return r.game_id === tab; });
+  }
+
+  function paintLeaderboardView() {
+    const main = document.getElementById("app-main");
+    if (!main) return;
+
+    const lbData = state.leaderboard.data || {};
+    const isCloudSynced = Boolean(lbData.cloud_synced);
+    const updatedAt = lbData.updated_at || "";
+    const sheetName = lbData.spreadsheet_name || "";
+
+    const tabs = [{ id: "overall", label: "🌟 総合TOP" }].concat(
+      state.games.map(function (g) {
+        return { id: g.id, label: `${g.icon} ${g.title}` };
+      })
+    );
+
+    const rawRows = extractLeaderboardRows(lbData, state.leaderboard.tab);
+    const classSet = new Set();
+    rawRows.forEach(function (r) {
+      const cn = String(r.class_name || "").trim();
+      if (cn) classSet.add(cn);
+    });
+    const classList = Array.from(classSet).sort();
+    if (state.leaderboard.classFilter !== "all" && !classSet.has(state.leaderboard.classFilter)) {
+      state.leaderboard.classFilter = "all";
+    }
+    const rows = state.leaderboard.classFilter === "all"
+      ? rawRows
+      : rawRows.filter(function (r) { return String(r.class_name || "").trim() === state.leaderboard.classFilter; });
+
+    const medals = ["🥇", "🥈", "🥉"];
+
+    const tableHtml =
+      rows.length === 0
+        ? `
+          <div class="empty-state-card" style="border:none;">
+            <div class="empty-state-icon">🏆</div>
+            <h2>まだランキング記録がありません</h2>
+            <p class="section-sub">ゲームを1回プレイすると、クラス共有スプレッドシートへリアルタイム登録されるよ！</p>
+          </div>
+        `
+        : `
+          <table class="lb-table">
+            <thead>
+              <tr>
+                <th style="text-align:center;">順位</th>
+                <th>クラス / プレイヤー</th>
+                <th>ゲーム / 難易度</th>
+                <th>コンボ / 正答率</th>
+                <th>ランク</th>
+                <th style="text-align:right;">スコア</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${rows.slice(0, 30).map(function (row, idx) {
+                const topCls = idx < 3 ? `lb-top-${idx + 1}` : "";
+                const rankBadge = idx < 3 ? medals[idx] : String(idx + 1);
+                const gMeta = row.game_id ? getGameMeta(row.game_id) : null;
+                const lvLabel = row.level != null ? `Lv.${row.level}` : "";
+                const rLetter = row.rank || "B";
+                const matchedChar = row.avatar
+                  ? state.gacha.characters.find(function (c) { return c.id === row.avatar; })
+                  : null;
+                const avatarIcon = row.avatar_icon || row.icon || (matchedChar && matchedChar.icon) || "🎮";
+                const cName = String(row.class_name || "").trim();
+                const pName = row.player_name || row.name || "チャレンジャー";
+                const scoreVal = Number(row.score || row.total_score || 0);
+                const comboVal = Number(row.max_combo || 0);
+                const accVal = row.accuracy != null ? Number(row.accuracy) : null;
+
+                return `
+                  <tr class="${topCls}">
+                    <td class="lb-rank-cell">${rankBadge}</td>
+                    <td>
+                      ${cName ? `<span class="lb-class-pill">${esc(cName)}</span>` : ""}
+                      <span style="margin-right:0.35rem;">${esc(avatarIcon)}</span>
+                      <span>${esc(pName)}</span>
+                    </td>
+                    <td style="font-size:0.9rem; color:var(--ink-secondary);">
+                      ${gMeta ? `${esc(gMeta.icon)} ${esc(gMeta.title)}` : (row.game_title ? esc(row.game_title) : "総合")}
+                      ${lvLabel ? `<span class="game-domain-tag" style="margin:0 0 0 0.4rem;">${esc(lvLabel)}</span>` : ""}
+                    </td>
+                    <td style="font-size:0.86rem; color:var(--ink-secondary); font-weight:700;">
+                      ${comboVal > 0 ? `🔥 ${comboVal}連鎖` : "—"}
+                      ${accVal != null ? ` / ${Math.round(accVal)}%` : ""}
+                    </td>
+                    <td><span class="rank-chip rank-${esc(rLetter)}">${esc(rLetter)}</span></td>
+                    <td class="lb-score-cell">${scoreVal.toLocaleString()} <span style="font-size:0.78rem; font-weight:700; color:var(--ink-muted);">pt</span></td>
+                  </tr>
+                `;
+              }).join("")}
+            </tbody>
+          </table>
+        `;
+
+    const classFilterHtml = classList.length > 1
+      ? `
+        <div class="lb-class-filters" aria-label="クラス絞り込み">
+          <span class="control-label">クラス絞込</span>
+          <button type="button" class="seg-btn${state.leaderboard.classFilter === "all" ? " active" : ""}" data-lb-class="all">全クラス</button>
+          ${classList.map(function (cn) {
+            const active = state.leaderboard.classFilter === cn ? " active" : "";
+            return `<button type="button" class="seg-btn${active}" data-lb-class="${esc(cn)}">${esc(cn)}</button>`;
+          }).join("")}
+        </div>
+      `
+      : "";
+
+    main.innerHTML = `
+      <div class="section-heading">
+        <div>
+          <h1>🏆 クラス共有ランキングボード</h1>
+          <p class="section-sub">クラス全員のChromebookからリアルタイム集計！教室プロジェクターに映して盛り上がろう（投影ダークモードもおすすめ）</p>
+        </div>
+        <button type="button" class="btn btn-primary btn-sm" id="btn-lb-refresh">🔄 スプレッドシートから最新ランキングを取得</button>
+      </div>
+
+      <div class="lb-sync-banner">
+        <div class="lb-sync-info">
+          <span>${isCloudSynced ? "☁️ Googleスプレッドシート（クラス全員共有）と同期中" : "💻 ローカルプレビューモード（GASデプロイ時はクラス全員のスプレッドシートと自動連動！）"}</span>
+          ${sheetName ? `<span class="game-domain-tag" style="margin:0;">📊 ${esc(sheetName)}</span>` : ""}
+        </div>
+        <span style="font-size:0.8rem; font-weight:700; color:var(--ink-muted);">
+          ${updatedAt ? `最終取得：${esc(updatedAt)}` : ""}
+        </span>
+      </div>
+
+      <div class="leaderboard-tabs">
+        ${tabs.map(function (t) {
+          const active = state.leaderboard.tab === t.id ? " active" : "";
+          return `<button type="button" class="seg-btn${active}" data-lb-tab="${esc(t.id)}">${esc(t.label)}</button>`;
+        }).join("")}
+      </div>
+
+      ${classFilterHtml}
+
+      <div class="leaderboard-board">
+        ${tableHtml}
+      </div>
+
+      <div class="lb-footer-bar">
+        <span class="section-sub">※ プレイ結果は Googleスプレッドシート（クラスランキング / 生徒ステータス / プレイ履歴ログ / リベンジ苦手集計）へ自動記録されます。</span>
+        <button type="button" class="btn btn-sm btn-danger-ghost" id="btn-reset-progress">🗑️ 自分の進捗をリセット</button>
+      </div>
+    `;
+
+    main.querySelectorAll("[data-lb-tab]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        playSfx("click");
+        state.leaderboard.tab = btn.getAttribute("data-lb-tab") || "overall";
+        paintLeaderboardView();
+      });
+    });
+
+    main.querySelectorAll("[data-lb-class]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        playSfx("click");
+        state.leaderboard.classFilter = btn.getAttribute("data-lb-class") || "all";
+        paintLeaderboardView();
+      });
+    });
+
+    main.querySelector("#btn-lb-refresh")?.addEventListener("click", function () {
+      playSfx("click");
+      showToast("スプレッドシートから最新ランキングを取得しています...");
+      renderLeaderboardView();
+    });
+
+    main.querySelector("#btn-reset-progress")?.addEventListener("click", async function () {
+      const ok = global.confirm("自分のコイン・レベル・図鑑・リベンジ記録をリセットしますか？（スプレッドシートのクラス履歴ログは残ります）");
+      if (!ok) return;
+      try {
+        await apiJson("/api/progress/reset", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({})
+        });
+        playSfx("click");
+        showToast("進捗記録をリセットしました。");
+        await loadInitialData();
+        renderLeaderboardView();
+      } catch (err) {
+        showToast("リセット失敗: " + (err.message || String(err)));
+      }
+    });
+  }
+
+  // ==========================================================================
+  // Initial Data Loading & Global Bindings
+  // ==========================================================================
+  async function loadInitialData() {
+    const results = await Promise.allSettled([
+      apiJson("/api/games"),
+      apiJson("/api/progress"),
+      apiJson("/api/gacha/catalog")
+    ]);
+
+    // 1. Merge /api/games metadata with defaults
+    if (results[0].status === "fulfilled" && results[0].value) {
+      const rawGames = Array.isArray(results[0].value)
+        ? results[0].value
+        : (Array.isArray(results[0].value.games) ? results[0].value.games : []);
+      if (rawGames.length > 0) {
+        state.games = DEFAULT_GAMES.map(function (def) {
+          const matched = rawGames.find(function (rg) {
+            return (rg.id || rg.game_id) === def.id;
+          });
+          if (!matched) return def;
+          return Object.assign({}, def, {
+            title: matched.title || def.title,
+            domain: matched.domain || matched.target_domain || def.domain,
+            description: matched.description || matched.subtitle || def.description,
+            icon: matched.icon || def.icon,
+            color: matched.color || def.color,
+            mini_lessons: matched.mini_lessons || null
+          });
+        });
+      }
+    }
+
+    // 2. Progress
+    if (results[1].status === "fulfilled" && results[1].value) {
+      normalizeProgress(results[1].value);
+    }
+
+    // 3. Gacha catalog
+    if (results[2].status === "fulfilled" && results[2].value) {
+      const gData = results[2].value;
+      const chars = gData.characters || gData.catalog || [];
+      if (Array.isArray(chars) && chars.length > 0) {
+        state.gacha.characters = chars;
+      }
+      const owned = gData.owned_ids || gData.unlocked_chars || state.progress.unlocked_chars || [];
+      state.gacha.ownedIds = Array.isArray(owned) ? owned.slice() : [];
+      if (typeof gData.cost === "number") {
+        state.gacha.cost = gData.cost;
+      }
+    }
+
+    // Apply theme & sound preferences
+    let storedTheme = null;
+    try {
+      storedTheme = global.localStorage && global.localStorage.getItem("jma2_theme");
+    } catch (_err) {}
+    applyTheme(state.progress.theme || storedTheme || "light");
+    applySoundUI(state.progress.muted || (global.ArcadeSFX && global.ArcadeSFX.isMuted()));
+    updateHeaderHud();
+  }
+
+  function bindShellEvents() {
+    document.getElementById("btn-brand-home")?.addEventListener("click", function () {
+      playSfx("click");
+      navigate("lobby");
+    });
+
+    document.querySelectorAll(".nav-btn").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        playSfx("click");
+        const v = btn.getAttribute("data-view");
+        if (v) navigate(v);
+      });
+    });
+
+    document.getElementById("btn-hud-avatar")?.addEventListener("click", function () {
+      playSfx("click");
+      navigate("gacha");
+    });
+
+    document.getElementById("btn-sound-toggle")?.addEventListener("click", function () {
+      const nextMuted = !state.progress.muted;
+      applySoundUI(nextMuted);
+      if (!nextMuted) playSfx("click");
+      saveSettings({ mute: nextMuted });
+    });
+
+    document.getElementById("btn-theme-toggle")?.addEventListener("click", function () {
+      playSfx("click");
+      const nextTheme = state.progress.theme === "dark" ? "light" : "dark";
+      applyTheme(nextTheme);
+      saveSettings({ theme: nextTheme });
+    });
+
+    const cloudBadge = document.getElementById("gas-cloud-badge");
+    const cloudBadgeLabel = document.getElementById("gas-cloud-badge-label");
+    if (cloudBadge) {
+      cloudBadge.addEventListener("click", function () {
+        playSfx("click");
+        navigate("leaderboard");
+      });
+    }
+    if (global.GasBridge && typeof global.GasBridge.onSyncStatusChange === "function") {
+      global.GasBridge.onSyncStatusChange(function (st) {
+        if (!cloudBadge || !cloudBadgeLabel) return;
+        cloudBadge.classList.remove("sync-ok", "sync-busy", "sync-error");
+        if (st.mode === "local") {
+          cloudBadgeLabel.textContent = "クラススプレッドシート連携";
+          cloudBadge.title = "ローカルプレビュー中（GASへデプロイするとGoogleスプレッドシートと自動同期します）";
+        } else if (st.status === "syncing") {
+          cloudBadge.classList.add("sync-busy");
+          cloudBadgeLabel.textContent = "シート同期中...";
+        } else if (st.status === "ok") {
+          cloudBadge.classList.add("sync-ok");
+          cloudBadgeLabel.textContent = "クラスシート連携OK";
+          if (st.lastSyncedAt) {
+            cloudBadge.title = "最終同期: " + st.lastSyncedAt + (st.spreadsheetName ? " (" + st.spreadsheetName + ")" : "");
+          }
+        } else if (st.status === "error") {
+          cloudBadge.classList.add("sync-error");
+          cloudBadgeLabel.textContent = "シート再同期待ち";
+          cloudBadge.title = "同期エラー: " + (st.lastError || "オフライン");
+        } else {
+          cloudBadgeLabel.textContent = "クラススプレッドシート連携";
+        }
+      });
+    }
+
+    // Mini-lesson modal buttons
+    const lessonModal = document.getElementById("mini-lesson-modal");
+    document.getElementById("btn-close-lesson")?.addEventListener("click", function () {
+      playSfx("click");
+      closeMiniLessonModal();
+    });
+    document.getElementById("btn-cancel-lesson")?.addEventListener("click", function () {
+      playSfx("click");
+      closeMiniLessonModal();
+    });
+    document.getElementById("btn-start-from-lesson")?.addEventListener("click", function () {
+      const targetId = state.lessonTargetGameId;
+      playSfx("combo");
+      closeMiniLessonModal();
+      if (targetId) {
+        launchGame(targetId, state.selectedLevel, state.selectedMode);
+      }
+    });
+    if (lessonModal) {
+      lessonModal.addEventListener("click", function (e) {
+        if (e.target === lessonModal) closeMiniLessonModal();
+      });
+    }
+    document.addEventListener("keydown", function (e) {
+      if (e.key === "Escape" && lessonModal && !lessonModal.hidden) {
+        closeMiniLessonModal();
+      }
+    });
+  }
+
+  async function init() {
+    bindShellEvents();
+    await loadInitialData();
+    navigate("lobby");
+  }
+
+  // Expose minimal debug/integration hooks
+  global.ArcadeApp = {
+    navigate: navigate,
+    launchGame: launchGame,
+    destroyActiveGame: destroyActiveGame,
+    getState: function () { return state; }
+  };
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", init);
+  } else {
+    init();
+  }
+})(window);
+
+</script>

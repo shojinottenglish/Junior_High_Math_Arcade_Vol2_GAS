@@ -1,0 +1,1489 @@
+<script>
+/* ============================================================================
+ * Game 6: ルート＆計算ダンジョン・ボスバトル
+ * Global: window.MathGameBossRPG
+ * Contract: mount(container, config, callbacks) -> { destroy() }
+ * ========================================================================== */
+(function () {
+  "use strict";
+
+  const STYLE_ID = "mg-boss-rpg-styles";
+
+  function injectStyles() {
+    if (document.getElementById(STYLE_ID)) return;
+    const style = document.createElement("style");
+    style.id = STYLE_ID;
+    style.textContent = `
+      .mg-rpg-root {
+        position: relative;
+        font-family: "Hiragino Kaku Gothic ProN", "Yu Gothic", "Meiryo", system-ui, -apple-system, sans-serif;
+        color: #f8fafc;
+        background: linear-gradient(160deg, #110b22 0%, #1e113a 52%, #0f172a 100%);
+        border-radius: 20px;
+        padding: 16px;
+        box-shadow: 0 18px 48px rgba(9, 5, 22, 0.6);
+        border: 2px solid rgba(168, 85, 247, 0.42);
+        overflow: hidden;
+        user-select: none;
+        max-width: 920px;
+        margin: 0 auto;
+        box-sizing: border-box;
+      }
+      .mg-rpg-root *, .mg-rpg-root *::before, .mg-rpg-root *::after {
+        box-sizing: border-box;
+      }
+      .mg-rpg-root.is-fever {
+        border-color: #fde047;
+        box-shadow: 0 0 32px rgba(251, 191, 36, 0.55), 0 0 55px rgba(236, 72, 153, 0.35);
+      }
+
+      /* Common HUD */
+      .mg-rpg-hud {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        background: rgba(15, 10, 34, 0.78);
+        border: 1px solid rgba(167, 139, 250, 0.32);
+        border-radius: 14px;
+        padding: 10px 14px;
+        margin-bottom: 12px;
+      }
+      .mg-rpg-hud-left, .mg-rpg-hud-center, .mg-rpg-hud-right {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        flex-wrap: wrap;
+      }
+      .mg-rpg-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 5px 12px;
+        border-radius: 999px;
+        font-weight: 800;
+        font-size: 13px;
+        background: rgba(30, 27, 75, 0.9);
+        border: 1px solid rgba(167, 139, 250, 0.35);
+        color: #e2e8f0;
+      }
+      .mg-rpg-pill-score {
+        background: linear-gradient(135deg, #4c1d95, #6d28d9);
+        border-color: rgba(216, 180, 254, 0.55);
+        color: #fef08a;
+      }
+      .mg-rpg-pill-combo {
+        background: linear-gradient(135deg, #b45309, #ea580c);
+        border-color: #fdba74;
+        color: #fff;
+        transition: transform 0.2s ease;
+      }
+      .mg-rpg-pill-combo.bump { transform: scale(1.18); }
+      .mg-rpg-fever-badge {
+        display: none;
+        align-items: center;
+        gap: 4px;
+        padding: 5px 12px;
+        border-radius: 999px;
+        font-weight: 900;
+        font-size: 13px;
+        background: linear-gradient(90deg, #f59e0b, #ef4444, #ec4899, #8b5cf6, #06b6d4);
+        background-size: 250% 100%;
+        animation: mgRpgRainbow 1.4s linear infinite;
+        color: #fff;
+        box-shadow: 0 0 16px rgba(245, 158, 11, 0.75);
+      }
+      .mg-rpg-root.is-fever .mg-rpg-fever-badge { display: inline-flex; }
+      @keyframes mgRpgRainbow {
+        0% { background-position: 0% 50%; }
+        100% { background-position: 250% 50%; }
+      }
+      .mg-rpg-hearts { display: inline-flex; gap: 4px; font-size: 18px; }
+      .mg-rpg-heart-lost { opacity: 0.22; filter: grayscale(1); }
+      .mg-rpg-prog-wrap {
+        width: 110px;
+        height: 8px;
+        border-radius: 999px;
+        background: rgba(148, 163, 184, 0.22);
+        overflow: hidden;
+      }
+      .mg-rpg-prog-fill {
+        height: 100%;
+        background: linear-gradient(90deg, #a855f7, #f472b6);
+        border-radius: 999px;
+        transition: width 0.35s ease;
+      }
+      .mg-rpg-btn {
+        cursor: pointer;
+        border: none;
+        border-radius: 10px;
+        padding: 7px 13px;
+        font-size: 13px;
+        font-weight: 800;
+        transition: transform 0.12s ease, filter 0.15s ease;
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+      }
+      .mg-rpg-btn:hover { filter: brightness(1.1); transform: translateY(-1px); }
+      .mg-rpg-btn:active { transform: translateY(1px) scale(0.97); }
+      .mg-rpg-btn-hint { background: linear-gradient(135deg, #0284c7, #2563eb); color: #fff; }
+      .mg-rpg-btn-finish { background: linear-gradient(135deg, #10b981, #059669); color: #fff; }
+      .mg-rpg-btn-exit {
+        background: rgba(71, 85, 105, 0.85);
+        color: #e2e8f0;
+        border: 1px solid rgba(148, 163, 184, 0.35);
+      }
+
+      /* Battle Stage Arena */
+      .mg-rpg-arena {
+        position: relative;
+        border-radius: 16px;
+        background:
+          radial-gradient(ellipse at 50% 82%, rgba(139, 92, 246, 0.28) 0%, rgba(15, 23, 42, 0.05) 58%),
+          linear-gradient(180deg, #0b071a 0%, #1c1238 58%, #251a48 100%);
+        border: 2px solid rgba(139, 92, 246, 0.42);
+        padding: 14px 16px 12px;
+        margin-bottom: 12px;
+        overflow: hidden;
+      }
+      .mg-rpg-root.is-fever .mg-rpg-arena {
+        border-color: #fbbf24;
+        background:
+          radial-gradient(ellipse at 50% 80%, rgba(251, 191, 36, 0.28) 0%, rgba(236, 72, 153, 0.14) 45%, rgba(15, 10, 34, 0.92) 85%);
+      }
+      .mg-rpg-arena.screen-shake {
+        animation: mgRpgScreenShake 0.38s ease;
+      }
+      @keyframes mgRpgScreenShake {
+        0%, 100% { transform: translate(0, 0); }
+        20% { transform: translate(-6px, 3px); }
+        45% { transform: translate(6px, -3px); }
+        70% { transform: translate(-4px, 2px); }
+      }
+
+      .mg-rpg-arena-grid {
+        display: grid;
+        grid-template-columns: 1fr 1.25fr;
+        gap: 14px;
+        align-items: center;
+      }
+
+      /* Left: Hero Status & Partner Speech */
+      .mg-rpg-hero-panel {
+        background: rgba(15, 23, 42, 0.78);
+        border: 2px solid rgba(96, 165, 250, 0.35);
+        border-radius: 14px;
+        padding: 12px;
+        display: flex;
+        flex-direction: column;
+        gap: 9px;
+      }
+      .mg-rpg-hero-panel.player-hurt {
+        animation: mgRpgHurt 0.42s ease;
+      }
+      @keyframes mgRpgHurt {
+        0%, 100% { border-color: rgba(96, 165, 250, 0.35); }
+        30% { border-color: #f87171; background: rgba(127, 29, 29, 0.75); }
+      }
+      .mg-rpg-hero-row {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+      }
+      .mg-rpg-hero-avatar {
+        position: relative;
+        width: 52px;
+        height: 52px;
+        border-radius: 14px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 28px;
+        flex-shrink: 0;
+        border: 2.5px solid rgba(255, 255, 255, 0.6);
+        box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4);
+      }
+      .mg-rpg-hero-avatar.shielded {
+        box-shadow: 0 0 0 4px rgba(56, 189, 248, 0.55), 0 0 22px rgba(56, 189, 248, 0.85);
+      }
+      .mg-rpg-hero-avatar.cheer {
+        animation: mgRpgBounce 0.42s ease;
+      }
+      @keyframes mgRpgBounce {
+        0%, 100% { transform: translateY(0) scale(1); }
+        45% { transform: translateY(-7px) scale(1.08); }
+      }
+      .mg-rpg-hero-meta { flex: 1; min-width: 0; }
+      .mg-rpg-hero-name {
+        font-size: 13px;
+        font-weight: 900;
+        color: #93c5fd;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        margin-bottom: 4px;
+      }
+      .mg-rpg-bar-track {
+        height: 12px;
+        border-radius: 999px;
+        background: rgba(15, 23, 42, 0.9);
+        border: 1px solid rgba(148, 163, 184, 0.35);
+        overflow: hidden;
+      }
+      .mg-rpg-hp-fill {
+        height: 100%;
+        border-radius: 999px;
+        background: linear-gradient(90deg, #10b981, #34d399);
+        transition: width 0.35s ease;
+      }
+      .mg-rpg-hp-fill.low {
+        background: linear-gradient(90deg, #ef4444, #f97316);
+      }
+
+      /* FEVER Gauge (3 segments) */
+      .mg-rpg-fever-meter {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+      }
+      .mg-rpg-fever-label {
+        font-size: 11px;
+        font-weight: 900;
+        color: #fde047;
+        white-space: nowrap;
+      }
+      .mg-rpg-fever-segs {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 4px;
+        flex: 1;
+      }
+      .mg-rpg-fever-seg {
+        height: 9px;
+        border-radius: 999px;
+        background: rgba(148, 163, 184, 0.22);
+        border: 1px solid rgba(255, 255, 255, 0.14);
+        transition: background 0.25s ease, box-shadow 0.25s ease;
+      }
+      .mg-rpg-fever-seg.lit {
+        background: linear-gradient(90deg, #f59e0b, #fde047);
+        box-shadow: 0 0 8px rgba(251, 191, 36, 0.75);
+      }
+      .mg-rpg-root.is-fever .mg-rpg-fever-seg.lit {
+        background: linear-gradient(90deg, #f59e0b, #ec4899, #38bdf8);
+        background-size: 200% 100%;
+        animation: mgRpgRainbow 1.2s linear infinite;
+      }
+
+      .mg-rpg-speech {
+        background: rgba(30, 41, 59, 0.85);
+        border: 1px solid rgba(148, 163, 184, 0.28);
+        border-radius: 10px;
+        padding: 8px 10px;
+        font-size: 12.5px;
+        line-height: 1.45;
+        color: #f1f5f9;
+        min-height: 44px;
+      }
+
+      /* Right: Boss Monster Stage */
+      .mg-rpg-boss-stage {
+        position: relative;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        min-height: 205px;
+      }
+      .mg-rpg-boss-header {
+        width: 100%;
+        background: rgba(15, 23, 42, 0.82);
+        border: 1.5px solid rgba(244, 114, 182, 0.45);
+        border-radius: 12px;
+        padding: 7px 11px;
+        margin-bottom: 6px;
+      }
+      .mg-rpg-boss-title-row {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 6px;
+        margin-bottom: 4px;
+      }
+      .mg-rpg-boss-name {
+        font-size: 14.5px;
+        font-weight: 900;
+        color: #fbcfe8;
+      }
+      .mg-rpg-boss-hp-text {
+        font-size: 12px;
+        font-weight: 900;
+        color: #fde68a;
+      }
+      .mg-rpg-boss-hp-fill {
+        height: 100%;
+        border-radius: 999px;
+        background: linear-gradient(90deg, #ef4444, #f97316, #facc15);
+        transition: width 0.38s cubic-bezier(0.22, 1, 0.36, 1);
+      }
+
+      .mg-rpg-monster-wrap {
+        position: relative;
+        width: 175px;
+        height: 152px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+      .mg-rpg-monster-svg {
+        width: 162px;
+        height: 148px;
+        filter: drop-shadow(0 10px 16px rgba(0, 0, 0, 0.55));
+        animation: mgRpgMonsterIdle 2.2s ease-in-out infinite;
+      }
+      @keyframes mgRpgMonsterIdle {
+        0%, 100% { transform: translateY(0) scale(1, 1); }
+        50% { transform: translateY(-7px) scale(1.02, 0.98); }
+      }
+      .mg-rpg-monster-wrap.is-hit .mg-rpg-monster-svg {
+        animation: mgRpgMonsterHit 0.46s ease;
+        filter: brightness(2.4) saturate(0.2) drop-shadow(0 0 18px #ffffff);
+      }
+      @keyframes mgRpgMonsterHit {
+        0% { transform: translateX(0) scale(1); }
+        20% { transform: translateX(14px) rotate(6deg) scale(0.92); }
+        45% { transform: translateX(-12px) rotate(-5deg); }
+        70% { transform: translateX(8px) rotate(3deg); }
+        100% { transform: translateX(0) scale(1); }
+      }
+      .mg-rpg-monster-wrap.is-attack .mg-rpg-monster-svg {
+        animation: mgRpgMonsterAttack 0.45s ease;
+      }
+      @keyframes mgRpgMonsterAttack {
+        0%, 100% { transform: translateX(0) scale(1); }
+        35% { transform: translateX(-28px) scale(1.14); }
+      }
+      .mg-rpg-monster-wrap.is-defeated .mg-rpg-monster-svg {
+        animation: mgRpgMonsterDefeat 0.65s ease forwards;
+      }
+      @keyframes mgRpgMonsterDefeat {
+        0% { opacity: 1; transform: scale(1) rotate(0deg); filter: brightness(2.5); }
+        50% { opacity: 0.7; transform: scale(1.18) rotate(-8deg); filter: brightness(3); }
+        100% { opacity: 0; transform: scale(0.2) rotate(14deg) translateY(20px); }
+      }
+
+      /* Slash & Rainbow Fever Slash Overlay */
+      .mg-rpg-slash-layer {
+        position: absolute;
+        inset: 0;
+        pointer-events: none;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        z-index: 6;
+      }
+      .mg-rpg-slash-svg {
+        width: 170px;
+        height: 150px;
+        animation: mgRpgSlashPop 0.45s ease-out forwards;
+      }
+      @keyframes mgRpgSlashPop {
+        0% { opacity: 0; transform: scale(0.4) rotate(-18deg); }
+        30% { opacity: 1; transform: scale(1.15) rotate(0deg); }
+        100% { opacity: 0; transform: scale(1.35) rotate(6deg); }
+      }
+
+      /* Damage Number Popup */
+      .mg-rpg-dmg-pop {
+        position: absolute;
+        top: 26px;
+        left: 50%;
+        transform: translateX(-50%);
+        z-index: 8;
+        font-size: 32px;
+        font-weight: 900;
+        color: #fde047;
+        text-shadow: 0 3px 0 #7c2d12, 0 0 18px rgba(251, 191, 36, 0.85);
+        pointer-events: none;
+        white-space: nowrap;
+        animation: mgRpgDmgFloat 0.95s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+      }
+      .mg-rpg-dmg-pop.fever {
+        font-size: 36px;
+        background: linear-gradient(90deg, #fde047, #f472b6, #38bdf8);
+        -webkit-background-clip: text;
+        background-clip: text;
+        color: transparent;
+        filter: drop-shadow(0 3px 6px rgba(0, 0, 0, 0.85));
+      }
+      @keyframes mgRpgDmgFloat {
+        0% { opacity: 0; transform: translate(-50%, 18px) scale(0.6); }
+        25% { opacity: 1; transform: translate(-50%, -8px) scale(1.25); }
+        100% { opacity: 0; transform: translate(-50%, -44px) scale(0.95); }
+      }
+
+      /* Treasure Chest Drop Overlay */
+      .mg-rpg-chest-pop {
+        position: absolute;
+        inset: 0;
+        z-index: 9;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        background: radial-gradient(circle, rgba(251, 191, 36, 0.25), transparent 72%);
+        animation: mgRpgChestIn 0.45s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+      }
+      @keyframes mgRpgChestIn {
+        0% { opacity: 0; transform: scale(0.4) translateY(-20px); }
+        100% { opacity: 1; transform: scale(1) translateY(0); }
+      }
+      .mg-rpg-chest-label {
+        margin-top: 4px;
+        padding: 4px 12px;
+        border-radius: 999px;
+        background: linear-gradient(135deg, #b45309, #f59e0b);
+        color: #fff;
+        font-size: 13px;
+        font-weight: 900;
+        box-shadow: 0 4px 14px rgba(245, 158, 11, 0.55);
+      }
+
+      /* Hint Shield Box */
+      .mg-rpg-hint-box {
+        display: none;
+        background: linear-gradient(135deg, rgba(14, 165, 233, 0.2), rgba(37, 99, 235, 0.16));
+        border: 2px solid rgba(56, 189, 248, 0.65);
+        border-radius: 12px;
+        padding: 10px 14px;
+        margin-bottom: 12px;
+        font-size: 13.5px;
+        color: #e0f2fe;
+      }
+      .mg-rpg-hint-box.open { display: block; }
+
+      /* RPG Question Window */
+      .mg-rpg-question-box {
+        background: rgba(15, 23, 42, 0.88);
+        border: 2.5px solid #cbd5e1;
+        box-shadow: inset 0 0 0 2px rgba(99, 102, 241, 0.4);
+        border-radius: 14px;
+        padding: 12px 16px;
+        margin-bottom: 12px;
+        text-align: center;
+      }
+      .mg-rpg-topic-badge {
+        display: inline-block;
+        padding: 2px 10px;
+        border-radius: 999px;
+        font-size: 11px;
+        font-weight: 900;
+        background: rgba(139, 92, 246, 0.35);
+        border: 1px solid rgba(196, 181, 253, 0.5);
+        color: #e9d5ff;
+        margin-bottom: 6px;
+      }
+      .mg-rpg-prompt {
+        font-size: 19px;
+        font-weight: 900;
+        line-height: 1.6;
+        color: #fff;
+      }
+
+      /* RPG Command Deck */
+      .mg-rpg-command-deck {
+        background: rgba(15, 23, 42, 0.84);
+        border: 2px solid rgba(148, 163, 184, 0.42);
+        border-radius: 16px;
+        padding: 12px;
+      }
+      .mg-rpg-cmd-bar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        margin-bottom: 10px;
+        flex-wrap: wrap;
+      }
+      .mg-rpg-cmd-title {
+        font-size: 13px;
+        font-weight: 900;
+        color: #fde68a;
+        letter-spacing: 0.4px;
+      }
+      .mg-rpg-shield-btn {
+        cursor: pointer;
+        border: 2px solid #38bdf8;
+        border-radius: 10px;
+        padding: 6px 13px;
+        background: linear-gradient(135deg, #0369a1, #1d4ed8);
+        color: #fff;
+        font-size: 13px;
+        font-weight: 900;
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        box-shadow: 0 3px 12px rgba(56, 189, 248, 0.35);
+        transition: transform 0.12s ease, filter 0.15s ease;
+      }
+      .mg-rpg-shield-btn:hover { filter: brightness(1.12); transform: translateY(-1px); }
+
+      .mg-rpg-choices {
+        display: grid;
+        grid-template-columns: repeat(2, 1fr);
+        gap: 10px;
+      }
+      .mg-rpg-choice-btn {
+        cursor: pointer;
+        position: relative;
+        display: flex;
+        align-items: center;
+        gap: 11px;
+        padding: 13px 15px;
+        border-radius: 12px;
+        background: linear-gradient(145deg, rgba(30, 27, 75, 0.96), rgba(49, 46, 129, 0.88));
+        border: 2px solid rgba(167, 139, 250, 0.42);
+        color: #f8fafc;
+        font-size: 19px;
+        font-weight: 900;
+        text-align: left;
+        transition: transform 0.12s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+      }
+      .mg-rpg-choice-btn .mg-rpg-cursor {
+        opacity: 0;
+        color: #fde047;
+        font-size: 14px;
+        transition: opacity 0.12s ease;
+      }
+      .mg-rpg-choice-btn:hover:not(:disabled) {
+        transform: translateY(-2px);
+        border-color: #fde047;
+        box-shadow: 0 6px 18px rgba(250, 204, 21, 0.25);
+      }
+      .mg-rpg-choice-btn:hover:not(:disabled) .mg-rpg-cursor { opacity: 1; }
+      .mg-rpg-root.is-fever .mg-rpg-choice-btn:not(:disabled) {
+        border-color: rgba(251, 191, 36, 0.72);
+      }
+      .mg-rpg-choice-btn:disabled { cursor: default; opacity: 0.88; }
+      .mg-rpg-choice-btn.is-correct {
+        background: linear-gradient(135deg, #059669, #10b981);
+        border-color: #a7f3d0;
+        color: #fff;
+        box-shadow: 0 0 20px rgba(16, 185, 129, 0.55);
+      }
+      .mg-rpg-choice-btn.is-wrong {
+        background: linear-gradient(135deg, #b91c1c, #dc2626);
+        border-color: #fca5a5;
+        color: #fff;
+      }
+      .mg-rpg-keycap {
+        width: 26px;
+        height: 26px;
+        border-radius: 7px;
+        background: rgba(255, 255, 255, 0.14);
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 12px;
+        font-weight: 900;
+        flex-shrink: 0;
+      }
+
+      /* Feedback Box */
+      .mg-rpg-feedback {
+        display: none;
+        border-radius: 14px;
+        padding: 14px 16px;
+        margin-top: 12px;
+      }
+      .mg-rpg-feedback.show { display: block; }
+      .mg-rpg-feedback.ok {
+        background: linear-gradient(135deg, rgba(6, 95, 70, 0.88), rgba(4, 120, 87, 0.76));
+        border: 2px solid #34d399;
+      }
+      .mg-rpg-feedback.ng {
+        background: linear-gradient(135deg, rgba(124, 45, 18, 0.88), rgba(154, 52, 18, 0.76));
+        border: 2px solid #fb923c;
+      }
+      .mg-rpg-fb-title { font-size: 16px; font-weight: 900; margin-bottom: 6px; }
+      .mg-rpg-fb-body { font-size: 13.5px; line-height: 1.55; color: #f8fafc; }
+      .mg-rpg-next-btn {
+        margin-top: 10px;
+        cursor: pointer;
+        border: none;
+        border-radius: 12px;
+        padding: 10px 22px;
+        font-size: 15px;
+        font-weight: 900;
+        background: linear-gradient(135deg, #f59e0b, #ec4899);
+        color: #fff;
+        box-shadow: 0 5px 15px rgba(236, 72, 153, 0.4);
+      }
+      .mg-rpg-next-btn:hover { filter: brightness(1.1); }
+
+      @media (max-width: 700px) {
+        .mg-rpg-root { padding: 12px; }
+        .mg-rpg-arena-grid { grid-template-columns: 1fr; }
+        .mg-rpg-choices { grid-template-columns: 1fr; }
+        .mg-rpg-prompt { font-size: 17px; }
+      }
+    `;
+    document.head.appendChild(style);
+  }
+
+  function escapeHtml(str) {
+    return String(str == null ? "" : str)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+  }
+
+  function fallbackRenderMath(str) {
+    const raw = String(str == null ? "" : str);
+    return escapeHtml(raw).replace(/\$([^$]+)\$/g, (_, inner) => {
+      const html = inner
+        .replace(/\\frac\{([^}]+)\}\{([^}]+)\}/g, "<span style=\"display:inline-flex;flex-direction:column;align-items:center;vertical-align:middle;font-size:0.85em;line-height:1.1;margin:0 2px;\"><span style=\"border-bottom:1.5px solid currentColor;padding:0 3px;\">$1</span><span style=\"padding:0 3px;\">$2</span></span>")
+        .replace(/\\sqrt\{([^}]+)\}/g, "√($1)")
+        .replace(/\\times/g, "×")
+        .replace(/\\div/g, "÷")
+        .replace(/\\pm/g, "±")
+        .replace(/\\pi/g, "π")
+        .replace(/\^\\circ/g, "°")
+        .replace(/\^\{([^}]+)\}/g, "<sup>$1</sup>")
+        .replace(/\^(\d+)/g, "<sup>$1</sup>");
+      return "<span class=\"mg-math-inline\">" + html + "</span>";
+    });
+  }
+
+  const KNOWN_SFX = {
+    click: true, move: true, correct: true, wrong: true,
+    combo: true, fever: true, laser: true, hit: true,
+    gacha: true, rank_s: true, clear: true
+  };
+
+  function createSfxHelper(sfxObj) {
+    const sfx = sfxObj || (typeof window !== "undefined" ? window.ArcadeSFX : null);
+    return function play(names) {
+      if (!sfx) return;
+      const list = Array.isArray(names) ? names : [names];
+      if (typeof sfx.play === "function") {
+        for (let i = 0; i < list.length; i++) {
+          if (KNOWN_SFX[list[i]]) {
+            try { sfx.play(list[i]); return; } catch (_) {}
+          }
+        }
+      }
+      for (let i = 0; i < list.length; i++) {
+        const fn = sfx[list[i]];
+        if (typeof fn === "function") {
+          try { fn.call(sfx); return; } catch (_) {}
+        }
+      }
+      if (typeof sfx.play === "function") {
+        try { sfx.play(list[0]); } catch (_) {}
+      }
+    };
+  }
+
+  /* ==========================================================================
+   * 6 Expressive Original SVG Monsters
+   * ======================================================================== */
+  function renderMonsterSVG(kind) {
+    const k = String(kind || "slime").toLowerCase();
+    if (k === "golem") {
+      return `
+        <svg class="mg-rpg-monster-svg" viewBox="0 0 180 160" aria-label="ゴーレム">
+          <ellipse cx="90" cy="148" rx="56" ry="8" fill="rgba(0,0,0,0.45)"/>
+          <!-- Heavy arms -->
+          <rect x="18" y="68" width="28" height="58" rx="10" fill="#475569" stroke="#94a3b8" stroke-width="3"/>
+          <rect x="134" y="68" width="28" height="58" rx="10" fill="#475569" stroke="#94a3b8" stroke-width="3"/>
+          <!-- Stone torso -->
+          <polygon points="52,44 128,44 140,126 40,126" fill="#64748b" stroke="#cbd5e1" stroke-width="3" stroke-linejoin="round"/>
+          <!-- Moss & cracks -->
+          <path d="M52,44 Q74,56 92,44 Q112,54 128,44 L124,58 Q90,66 56,58 Z" fill="#10b981" opacity="0.85"/>
+          <polyline points="62,92 78,104 68,118" fill="none" stroke="#1e293b" stroke-width="2.5"/>
+          <!-- Glowing crystal core -->
+          <polygon points="90,82 104,98 90,114 76,98" fill="#fbbf24" stroke="#fef08a" stroke-width="2.5"/>
+          <!-- Head block -->
+          <rect x="64" y="18" width="52" height="34" rx="8" fill="#475569" stroke="#cbd5e1" stroke-width="3"/>
+          <!-- Glowing eyes -->
+          <rect x="73" y="30" width="12" height="8" rx="3" fill="#f59e0b"/>
+          <rect x="95" y="30" width="12" height="8" rx="3" fill="#f59e0b"/>
+          <!-- Legs -->
+          <rect x="54" y="124" width="26" height="22" rx="6" fill="#334155" stroke="#94a3b8" stroke-width="2.5"/>
+          <rect x="100" y="124" width="26" height="22" rx="6" fill="#334155" stroke="#94a3b8" stroke-width="2.5"/>
+        </svg>
+      `;
+    }
+    if (k === "ghost") {
+      return `
+        <svg class="mg-rpg-monster-svg" viewBox="0 0 180 160" aria-label="ゴースト">
+          <ellipse cx="90" cy="146" rx="44" ry="7" fill="rgba(56,189,248,0.28)"/>
+          <!-- Floating rune orbs -->
+          <circle cx="30" cy="54" r="9" fill="#38bdf8" opacity="0.85"/>
+          <circle cx="150" cy="64" r="8" fill="#c084fc" opacity="0.85"/>
+          <text x="30" y="58" text-anchor="middle" fill="#0f172a" font-size="11" font-weight="900">x</text>
+          <text x="150" y="68" text-anchor="middle" fill="#0f172a" font-size="11" font-weight="900">√</text>
+          <!-- Phantom body -->
+          <path d="M44,126 Q38,44 90,26 Q142,44 136,126 Q124,114 112,128 Q100,114 90,130 Q80,114 68,128 Q56,114 44,126 Z" fill="url(#mgRpgGhostGrad)" stroke="#e9d5ff" stroke-width="3"/>
+          <defs>
+            <linearGradient id="mgRpgGhostGrad" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#8b5cf6"/>
+              <stop offset="100%" stop-color="#312e81"/>
+            </linearGradient>
+          </defs>
+          <!-- Mischievous glowing eyes & grin -->
+          <ellipse cx="73" cy="68" rx="9" ry="12" fill="#fef08a"/>
+          <ellipse cx="107" cy="68" rx="9" ry="12" fill="#fef08a"/>
+          <circle cx="75" cy="70" r="4" fill="#1e1b4b"/>
+          <circle cx="105" cy="70" r="4" fill="#1e1b4b"/>
+          <path d="M68,94 Q90,112 112,94 Q90,101 68,94 Z" fill="#38bdf8"/>
+        </svg>
+      `;
+    }
+    if (k === "dragon") {
+      return `
+        <svg class="mg-rpg-monster-svg" viewBox="0 0 180 160" aria-label="ドラゴン">
+          <ellipse cx="90" cy="148" rx="58" ry="8" fill="rgba(0,0,0,0.48)"/>
+          <!-- Bat Wings -->
+          <path d="M56,76 L10,36 L26,88 L46,104 Z" fill="#991b1b" stroke="#fca5a5" stroke-width="2.5" stroke-linejoin="round"/>
+          <path d="M124,76 L170,36 L154,88 L134,104 Z" fill="#991b1b" stroke="#fca5a5" stroke-width="2.5" stroke-linejoin="round"/>
+          <!-- Dragon Body -->
+          <ellipse cx="90" cy="100" rx="40" ry="42" fill="#dc2626" stroke="#fecaca" stroke-width="3"/>
+          <ellipse cx="90" cy="106" rx="24" ry="30" fill="#fbbf24"/>
+          <line x1="70" y1="96" x2="110" y2="96" stroke="#b45309" stroke-width="2.5"/>
+          <line x1="68" y1="110" x2="112" y2="110" stroke="#b45309" stroke-width="2.5"/>
+          <!-- Head & Horns -->
+          <polygon points="62,38 50,14 74,28" fill="#fde047" stroke="#fef9c3" stroke-width="2"/>
+          <polygon points="118,38 130,14 106,28" fill="#fde047" stroke="#fef9c3" stroke-width="2"/>
+          <ellipse cx="90" cy="52" rx="32" ry="26" fill="#ef4444" stroke="#fecaca" stroke-width="3"/>
+          <!-- Fierce Eyes -->
+          <polygon points="68,46 84,52 70,56" fill="#fef08a"/>
+          <polygon points="112,46 96,52 110,56" fill="#fef08a"/>
+          <!-- Snout & Fangs -->
+          <path d="M74,66 Q90,74 106,66" fill="none" stroke="#fff" stroke-width="2.5"/>
+          <polygon points="78,67 82,74 86,68" fill="#fff"/>
+          <polygon points="94,68 98,74 102,67" fill="#fff"/>
+        </svg>
+      `;
+    }
+    if (k === "knight") {
+      return `
+        <svg class="mg-rpg-monster-svg" viewBox="0 0 180 160" aria-label="ダークナイト">
+          <ellipse cx="90" cy="148" rx="52" ry="8" fill="rgba(0,0,0,0.48)"/>
+          <!-- Radiant Sword -->
+          <polygon points="146,16 154,28 148,104 140,104" fill="#e2e8f0" stroke="#38bdf8" stroke-width="2.5"/>
+          <rect x="134" y="100" width="22" height="7" rx="3" fill="#fbbf24"/>
+          <!-- Armor Torso -->
+          <polygon points="56,64 124,64 118,132 62,132" fill="#334155" stroke="#94a3b8" stroke-width="3" stroke-linejoin="round"/>
+          <!-- Horned Helm -->
+          <path d="M62,38 Q44,24 54,12 Q64,24 72,30" fill="#cbd5e1"/>
+          <path d="M118,38 Q136,24 126,12 Q116,24 108,30" fill="#cbd5e1"/>
+          <rect x="64" y="24" width="52" height="42" rx="14" fill="#1e293b" stroke="#cbd5e1" stroke-width="3"/>
+          <!-- Glowing Visor -->
+          <rect x="72" y="40" width="36" height="9" rx="4" fill="#0f172a"/>
+          <rect x="76" y="42" width="11" height="5" rx="2" fill="#f43f5e"/>
+          <rect x="93" y="42" width="11" height="5" rx="2" fill="#f43f5e"/>
+          <!-- Geometric Shield -->
+          <path d="M26,70 L66,70 L66,104 Q46,126 26,104 Z" fill="#1d4ed8" stroke="#93c5fd" stroke-width="3"/>
+          <polygon points="46,79 56,96 36,96" fill="none" stroke="#fde047" stroke-width="2.5"/>
+        </svg>
+      `;
+    }
+    if (k === "wizard") {
+      return `
+        <svg class="mg-rpg-monster-svg" viewBox="0 0 180 160" aria-label="ウィザード">
+          <ellipse cx="90" cy="148" rx="50" ry="8" fill="rgba(168,85,247,0.35)"/>
+          <!-- Arcane Magic Circle behind -->
+          <circle cx="90" cy="82" r="56" fill="none" stroke="#c084fc" stroke-width="2" stroke-dasharray="6 4" opacity="0.65"/>
+          <!-- Robe -->
+          <polygon points="62,76 118,76 132,142 48,142" fill="#4c1d95" stroke="#c4b5fd" stroke-width="3" stroke-linejoin="round"/>
+          <!-- Shadowed Face -->
+          <circle cx="90" cy="64" r="22" fill="#0f172a" stroke="#a78bfa" stroke-width="2.5"/>
+          <circle cx="82" cy="64" r="4.5" fill="#fde047"/>
+          <circle cx="98" cy="64" r="4.5" fill="#fde047"/>
+          <!-- Pointed Star Hat -->
+          <ellipse cx="90" cy="50" rx="44" ry="9" fill="#5b21b6" stroke="#ddd6fe" stroke-width="2.5"/>
+          <polygon points="64,48 116,48 96,10" fill="#6d28d9" stroke="#ddd6fe" stroke-width="2.5" stroke-linejoin="round"/>
+          <text x="90" y="39" text-anchor="middle" fill="#fde047" font-size="14" font-weight="900">★</text>
+          <!-- Crystal Staff -->
+          <line x1="142" y1="42" x2="142" y2="140" stroke="#b45309" stroke-width="5" stroke-linecap="round"/>
+          <circle cx="142" cy="34" r="13" fill="#38bdf8" stroke="#e0f2fe" stroke-width="2.5"/>
+        </svg>
+      `;
+    }
+    // Default: slime
+    return `
+      <svg class="mg-rpg-monster-svg" viewBox="0 0 180 160" aria-label="スライム">
+        <ellipse cx="90" cy="144" rx="58" ry="9" fill="rgba(56,189,248,0.32)"/>
+        <defs>
+          <radialGradient id="mgRpgSlimeGrad" cx="38%" cy="30%" r="68%">
+            <stop offset="0%" stop-color="#67e8f9"/>
+            <stop offset="55%" stop-color="#0284c7"/>
+            <stop offset="100%" stop-color="#1e3a8a"/>
+          </radialGradient>
+        </defs>
+        <!-- Crown / Fraction crest -->
+        <polygon points="70,40 78,24 90,34 102,24 110,40" fill="#fbbf24" stroke="#fef08a" stroke-width="2"/>
+        <!-- Squishy Slime Body -->
+        <path d="M30,126 C26,82 54,36 90,36 C126,36 154,82 150,126 C146,142 34,142 30,126 Z" fill="url(#mgRpgSlimeGrad)" stroke="#bae6fd" stroke-width="3.2"/>
+        <!-- Glossy shine -->
+        <ellipse cx="64" cy="68" rx="14" ry="8" transform="rotate(-24 64 68)" fill="#ffffff" opacity="0.55"/>
+        <!-- Cute fierce eyes & smile -->
+        <ellipse cx="70" cy="92" rx="9" ry="11" fill="#ffffff"/>
+        <ellipse cx="110" cy="92" rx="9" ry="11" fill="#ffffff"/>
+        <circle cx="72" cy="94" r="5" fill="#0f172a"/>
+        <circle cx="108" cy="94" r="5" fill="#0f172a"/>
+        <path d="M74,114 Q90,126 106,114" fill="none" stroke="#e0f2fe" stroke-width="3.5" stroke-linecap="round"/>
+      </svg>
+    `;
+  }
+
+  function renderSlashSVG(isFever) {
+    if (isFever) {
+      return `
+        <svg class="mg-rpg-slash-svg" viewBox="0 0 180 160">
+          <defs>
+            <linearGradient id="mgRpgRbSlash" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stop-color="#fde047"/>
+              <stop offset="35%" stop-color="#f472b6"/>
+              <stop offset="70%" stop-color="#38bdf8"/>
+              <stop offset="100%" stop-color="#34d399"/>
+            </linearGradient>
+          </defs>
+          <path d="M18,22 Q90,74 162,138 Q94,86 18,22 Z" fill="url(#mgRpgRbSlash)" stroke="#fff" stroke-width="3"/>
+          <path d="M162,22 Q90,74 18,138 Q86,86 162,22 Z" fill="url(#mgRpgRbSlash)" stroke="#fff" stroke-width="3"/>
+          <circle cx="90" cy="80" r="26" fill="#fef08a" opacity="0.65"/>
+        </svg>
+      `;
+    }
+    return `
+      <svg class="mg-rpg-slash-svg" viewBox="0 0 180 160">
+        <path d="M26,24 Q96,68 156,136 Q88,92 26,24 Z" fill="#38bdf8" stroke="#ffffff" stroke-width="3"/>
+        <path d="M56,18 Q106,62 152,112" fill="none" stroke="#fde047" stroke-width="4" stroke-linecap="round"/>
+      </svg>
+    `;
+  }
+
+  function renderChestSVG() {
+    return `
+      <svg width="110" height="92" viewBox="0 0 120 100" aria-label="宝箱">
+        <rect x="18" y="42" width="84" height="46" rx="8" fill="#b45309" stroke="#fde047" stroke-width="4"/>
+        <path d="M14,44 Q60,10 106,44 Z" fill="#d97706" stroke="#fde047" stroke-width="4"/>
+        <rect x="52" y="40" width="16" height="22" rx="4" fill="#fde047"/>
+        <circle cx="60" cy="51" r="4" fill="#78350f"/>
+        <text x="60" y="22" text-anchor="middle" fill="#fef08a" font-size="16" font-weight="900">✨🎁✨</text>
+      </svg>
+    `;
+  }
+
+  function mount(container, config, callbacks) {
+    injectStyles();
+
+    const cfg = config || {};
+    const cb = callbacks || {};
+    const gameId = cfg.gameId || "boss_rpg";
+    const level = Number(cfg.level != null ? cfg.level : 1);
+    const mode = cfg.mode === "endless" ? "endless" : "challenge";
+    const renderMath = typeof cfg.renderMath === "function" ? cfg.renderMath : fallbackRenderMath;
+    const playSfx = createSfxHelper(cfg.sfx);
+    const avatar = cfg.avatar || { id: "default", name: "計算勇者", icon: "🦊", color: "#6366f1" };
+
+    const initialProblems = Array.isArray(cfg.problems) ? cfg.problems.slice() : [];
+    const queue = initialProblems.slice();
+
+    const state = {
+      destroyed: false,
+      index: 0,
+      score: 0,
+      combo: 0,
+      maxCombo: 0,
+      correctCount: 0,
+      totalCount: 0,
+      lives: 3,
+      playerHp: 100,
+      playerMaxHp: 100,
+      bossName: "",
+      bossKind: "slime",
+      bossHp: 75,
+      bossMaxHp: 75,
+      bossDefeatedCount: 0,
+      needNewBoss: true,
+      mistakes: [],
+      fetchingMore: false,
+      phase: "playing", // "playing" | "feedback" | "ended"
+      currentProblem: null,
+      timeouts: new Set()
+    };
+
+    function addTimeout(fn, ms) {
+      const id = setTimeout(() => {
+        state.timeouts.delete(id);
+        if (!state.destroyed) fn();
+      }, ms);
+      state.timeouts.add(id);
+      return id;
+    }
+
+    function finishGame() {
+      if (state.phase === "ended" || state.destroyed) return;
+      state.phase = "ended";
+      playSfx(["win", "clear", "fanfare", "playClear", "correct"]);
+      const summary = {
+        game_id: gameId,
+        level,
+        mode,
+        score: Math.round(state.score),
+        max_combo: state.maxCombo,
+        correct_count: state.correctCount,
+        total_count: state.totalCount,
+        mistakes: state.mistakes.slice()
+      };
+      if (typeof cb.onFinish === "function") cb.onFinish(summary);
+    }
+
+    function maybeFetchMore() {
+      if (mode !== "endless" || state.fetchingMore || state.destroyed) return;
+      if (queue.length - state.index > 3) return;
+      if (typeof cfg.fetchMoreProblems === "function") {
+        state.fetchingMore = true;
+        Promise.resolve(cfg.fetchMoreProblems())
+          .then((more) => {
+            if (state.destroyed) return;
+            const list = Array.isArray(more) ? more : (more && Array.isArray(more.problems) ? more.problems : []);
+            if (list.length > 0) {
+              list.forEach((p) => queue.push(p));
+            } else if (initialProblems.length > 0) {
+              initialProblems.forEach((p, idx) => {
+                queue.push(Object.assign({}, p, { id: (p.id || "rpg") + "_r" + Date.now() + "_" + idx }));
+              });
+            }
+          })
+          .catch(() => {
+            if (state.destroyed) return;
+            initialProblems.forEach((p, idx) => {
+              queue.push(Object.assign({}, p, { id: (p.id || "rpg") + "_fb" + Date.now() + "_" + idx }));
+            });
+          })
+          .finally(() => {
+            state.fetchingMore = false;
+          });
+      } else if (initialProblems.length > 0) {
+        initialProblems.forEach((p, idx) => {
+          queue.push(Object.assign({}, p, { id: (p.id || "rpg") + "_lp" + Date.now() + "_" + idx }));
+        });
+      }
+    }
+
+    // Build DOM
+    container.innerHTML = "";
+    const root = document.createElement("div");
+    root.className = "mg-rpg-root";
+    root.innerHTML = `
+      <div class="mg-rpg-hud">
+        <div class="mg-rpg-hud-left">
+          <div class="mg-rpg-pill" data-el="progress"></div>
+          <div class="mg-rpg-prog-wrap" data-el="progWrap"><div class="mg-rpg-prog-fill" data-el="progFill"></div></div>
+        </div>
+        <div class="mg-rpg-hud-center">
+          <div class="mg-rpg-pill mg-rpg-pill-score">⭐ <span data-el="score">0</span></div>
+          <div class="mg-rpg-pill mg-rpg-pill-combo" data-el="comboPill" style="display:none;">⚔️ <span data-el="combo">0</span> COMBO</div>
+          <div class="mg-rpg-fever-badge">⚡ FEVER必殺技 2倍!!</div>
+        </div>
+        <div class="mg-rpg-hud-right">
+          <button type="button" class="mg-rpg-btn mg-rpg-btn-hint" data-action="hint">💡 ヒント</button>
+          <button type="button" class="mg-rpg-btn mg-rpg-btn-finish" data-action="finishEndless" style="display:none;">🏁 結果を見る</button>
+          <button type="button" class="mg-rpg-btn mg-rpg-btn-exit" data-action="exit">🚪 終了</button>
+        </div>
+      </div>
+
+      <div class="mg-rpg-arena" data-el="arena">
+        <div class="mg-rpg-arena-grid">
+          <div class="mg-rpg-hero-panel" data-el="heroPanel">
+            <div class="mg-rpg-hero-row">
+              <div class="mg-rpg-hero-avatar" data-el="avatar" style="background:${escapeHtml(avatar.color || "#6366f1")}">${escapeHtml(avatar.icon || "🦊")}</div>
+              <div class="mg-rpg-hero-meta">
+                <div class="mg-rpg-hero-name">
+                  <span>${escapeHtml(avatar.name || "計算勇者")}</span>
+                  <span data-el="playerHpText">HP 100/100</span>
+                </div>
+                <div class="mg-rpg-bar-track">
+                  <div class="mg-rpg-hp-fill" data-el="playerHpFill" style="width:100%;"></div>
+                </div>
+              </div>
+            </div>
+            <div class="mg-rpg-fever-meter">
+              <span class="mg-rpg-fever-label" data-el="feverLabel">⚡ FEVER</span>
+              <div class="mg-rpg-fever-segs">
+                <div class="mg-rpg-fever-seg" data-fseg="0"></div>
+                <div class="mg-rpg-fever-seg" data-fseg="1"></div>
+                <div class="mg-rpg-fever-seg" data-fseg="2"></div>
+              </div>
+            </div>
+            <div class="mg-rpg-speech" data-el="speech">モンスターがあらわれた！正しい答えを選んで攻撃しよう！</div>
+          </div>
+
+          <div class="mg-rpg-boss-stage" data-el="bossStage">
+            <div class="mg-rpg-boss-header">
+              <div class="mg-rpg-boss-title-row">
+                <span class="mg-rpg-boss-name" data-el="bossName">ボス</span>
+                <span class="mg-rpg-boss-hp-text" data-el="bossHpText">HP 75 / 75</span>
+              </div>
+              <div class="mg-rpg-bar-track">
+                <div class="mg-rpg-boss-hp-fill" data-el="bossHpFill" style="width:100%;"></div>
+              </div>
+            </div>
+            <div class="mg-rpg-monster-wrap" data-el="monsterWrap">
+              <div data-el="monsterSlot"></div>
+              <div class="mg-rpg-slash-layer" data-el="slashLayer"></div>
+            </div>
+            <div data-el="chestSlot"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="mg-rpg-hint-box" data-el="hintBox"></div>
+
+      <div class="mg-rpg-question-box">
+        <div class="mg-rpg-topic-badge" data-el="topic">計算ダンジョン</div>
+        <div class="mg-rpg-prompt" data-el="prompt"></div>
+      </div>
+
+      <div class="mg-rpg-command-deck">
+        <div class="mg-rpg-cmd-bar">
+          <span class="mg-rpg-cmd-title" data-el="cmdTitle">⚔️ こうげきコマンドをえらべ！（キー 1〜4）</span>
+          <button type="button" class="mg-rpg-shield-btn" data-action="shieldHint">🛡️ ヒントシールド</button>
+        </div>
+        <div class="mg-rpg-choices" data-el="choices"></div>
+      </div>
+
+      <div class="mg-rpg-feedback" data-el="feedback"></div>
+    `;
+    container.appendChild(root);
+
+    const els = {
+      progress: root.querySelector('[data-el="progress"]'),
+      progWrap: root.querySelector('[data-el="progWrap"]'),
+      progFill: root.querySelector('[data-el="progFill"]'),
+      score: root.querySelector('[data-el="score"]'),
+      comboPill: root.querySelector('[data-el="comboPill"]'),
+      combo: root.querySelector('[data-el="combo"]'),
+      arena: root.querySelector('[data-el="arena"]'),
+      heroPanel: root.querySelector('[data-el="heroPanel"]'),
+      avatar: root.querySelector('[data-el="avatar"]'),
+      playerHpText: root.querySelector('[data-el="playerHpText"]'),
+      playerHpFill: root.querySelector('[data-el="playerHpFill"]'),
+      feverLabel: root.querySelector('[data-el="feverLabel"]'),
+      speech: root.querySelector('[data-el="speech"]'),
+      bossStage: root.querySelector('[data-el="bossStage"]'),
+      bossName: root.querySelector('[data-el="bossName"]'),
+      bossHpText: root.querySelector('[data-el="bossHpText"]'),
+      bossHpFill: root.querySelector('[data-el="bossHpFill"]'),
+      monsterWrap: root.querySelector('[data-el="monsterWrap"]'),
+      monsterSlot: root.querySelector('[data-el="monsterSlot"]'),
+      slashLayer: root.querySelector('[data-el="slashLayer"]'),
+      chestSlot: root.querySelector('[data-el="chestSlot"]'),
+      hintBox: root.querySelector('[data-el="hintBox"]'),
+      topic: root.querySelector('[data-el="topic"]'),
+      prompt: root.querySelector('[data-el="prompt"]'),
+      cmdTitle: root.querySelector('[data-el="cmdTitle"]'),
+      choices: root.querySelector('[data-el="choices"]'),
+      feedback: root.querySelector('[data-el="feedback"]'),
+      btnHint: root.querySelector('[data-action="hint"]'),
+      btnShield: root.querySelector('[data-action="shieldHint"]'),
+      btnFinish: root.querySelector('[data-action="finishEndless"]'),
+      btnExit: root.querySelector('[data-action="exit"]')
+    };
+
+    function say(text, cheer) {
+      els.speech.innerHTML = text;
+      if (cheer) {
+        els.avatar.classList.remove("cheer");
+        void els.avatar.offsetWidth;
+        els.avatar.classList.add("cheer");
+      }
+    }
+
+    function updateBarsAndHud() {
+      const isFever = state.combo >= 3;
+      root.classList.toggle("is-fever", isFever);
+      els.score.textContent = String(Math.round(state.score));
+
+      if (state.combo >= 2) {
+        els.comboPill.style.display = "inline-flex";
+        els.combo.textContent = String(state.combo);
+        els.comboPill.classList.remove("bump");
+        void els.comboPill.offsetWidth;
+        els.comboPill.classList.add("bump");
+      } else {
+        els.comboPill.style.display = "none";
+      }
+
+      // Fever 3-segment gauge
+      const litCount = Math.min(3, state.combo);
+      for (let i = 0; i < 3; i++) {
+        const seg = root.querySelector(`[data-fseg="${i}"]`);
+        if (seg) seg.classList.toggle("lit", i < litCount);
+      }
+      els.feverLabel.textContent = isFever ? "⚡ MAX 2倍!!" : `⚡ FEVER (${litCount}/3)`;
+      els.cmdTitle.textContent = isFever
+        ? "⚡ FEVER必殺技モード!! ダメージ2倍コマンドをえらべ！"
+        : "⚔️ こうげきコマンドをえらべ！（キー 1〜4）";
+
+      // Player HP bar
+      if (mode === "endless") {
+        const pct = Math.round((state.lives / 3) * 100);
+        els.playerHpText.textContent = `LIFE ${state.lives}/3`;
+        els.playerHpFill.style.width = pct + "%";
+        els.playerHpFill.classList.toggle("low", state.lives <= 1);
+      } else {
+        const pct = Math.round((state.playerHp / state.playerMaxHp) * 100);
+        els.playerHpText.textContent = `HP ${state.playerHp}/${state.playerMaxHp}`;
+        els.playerHpFill.style.width = pct + "%";
+        els.playerHpFill.classList.toggle("low", pct <= 35);
+      }
+
+      // Boss HP bar
+      const bossPct = Math.max(0, Math.round((state.bossHp / Math.max(1, state.bossMaxHp)) * 100));
+      els.bossName.textContent = `${state.bossName} (撃破 ${state.bossDefeatedCount})`;
+      els.bossHpText.textContent = `HP ${Math.max(0, state.bossHp)} / ${state.bossMaxHp}`;
+      els.bossHpFill.style.width = bossPct + "%";
+
+      // Top HUD progress
+      if (mode === "challenge") {
+        const total = Math.max(1, initialProblems.length);
+        const cur = Math.min(state.index + 1, total);
+        els.progress.innerHTML = `🐉 第 <strong>${cur}</strong> / ${total} 戦`;
+        els.progWrap.style.display = "block";
+        els.progFill.style.width = `${Math.round((state.totalCount / total) * 100)}%`;
+        els.btnFinish.style.display = "none";
+      } else {
+        let heartsHtml = '<span class="mg-rpg-hearts">';
+        for (let i = 0; i < 3; i++) {
+          heartsHtml += `<span class="${i < state.lives ? "" : "mg-rpg-heart-lost"}">❤️</span>`;
+        }
+        heartsHtml += `</span> <span style="margin-left:4px;">撃破 ${state.bossDefeatedCount}</span>`;
+        els.progress.innerHTML = heartsHtml;
+        els.progWrap.style.display = "none";
+        els.btnFinish.style.display = state.totalCount > 0 ? "inline-flex" : "none";
+      }
+    }
+
+    function spawnDamagePopup(amount, isFever) {
+      const pop = document.createElement("div");
+      pop.className = "mg-rpg-dmg-pop" + (isFever ? " fever" : "");
+      pop.textContent = isFever ? `⚡ -${amount} FEVER!!` : `-${amount}`;
+      els.bossStage.appendChild(pop);
+      addTimeout(() => { if (pop.parentNode) pop.parentNode.removeChild(pop); }, 980);
+    }
+
+    function triggerSlash(isFever) {
+      els.slashLayer.innerHTML = renderSlashSVG(isFever);
+      addTimeout(() => { els.slashLayer.innerHTML = ""; }, 480);
+    }
+
+    function triggerArenaShake() {
+      els.arena.classList.remove("screen-shake");
+      void els.arena.offsetWidth;
+      els.arena.classList.add("screen-shake");
+    }
+
+    function spawnBossFromProblem(p) {
+      state.bossName = p.monster_name || "ダンジョンボス";
+      state.bossKind = p.monster_kind || "slime";
+      const baseDmg = Math.max(15, Number(p.damage || 25));
+      state.bossMaxHp = baseDmg * 3;
+      state.bossHp = state.bossMaxHp;
+      state.needNewBoss = false;
+
+      els.chestSlot.innerHTML = "";
+      els.monsterWrap.classList.remove("is-hit", "is-attack", "is-defeated");
+      els.monsterSlot.innerHTML = renderMonsterSVG(state.bossKind);
+    }
+
+    function normalizeAns(s) {
+      return String(s == null ? "" : s).replace(/\$/g, "").replace(/\s+/g, "").trim();
+    }
+
+    function getCorrectIndex(p) {
+      const choices = Array.isArray(p.choices) ? p.choices : [];
+      if (typeof p.answer_index === "number" && p.answer_index >= 0 && p.answer_index < choices.length) {
+        return p.answer_index;
+      }
+      const exp = normalizeAns(p.expected);
+      const found = choices.findIndex((c) => normalizeAns(c) === exp);
+      return found >= 0 ? found : 0;
+    }
+
+    function toggleHintShield() {
+      playSfx(["click", "tap", "playClick"]);
+      const isOpen = els.hintBox.classList.toggle("open");
+      els.avatar.classList.toggle("shielded", isOpen);
+      if (isOpen) {
+        say("🛡️ <strong>ヒントシールド展開！</strong> 弱点のヒントを読んで反撃しよう！", true);
+      }
+    }
+
+    function submitChoice(idx) {
+      if (state.phase !== "playing" || !state.currentProblem) return;
+      const p = state.currentProblem;
+      const choices = Array.isArray(p.choices) ? p.choices : [];
+      if (idx < 0 || idx >= choices.length) return;
+
+      const correctIdx = getCorrectIndex(p);
+      const isCorrect = idx === correctIdx;
+
+      const btns = els.choices.querySelectorAll(".mg-rpg-choice-btn");
+      btns.forEach((b, i) => {
+        b.disabled = true;
+        if (i === correctIdx) b.classList.add("is-correct");
+        else if (i === idx && !isCorrect) b.classList.add("is-wrong");
+      });
+
+      if (isCorrect) {
+        state.combo += 1;
+        if (state.combo > state.maxCombo) state.maxCombo = state.combo;
+        state.correctCount += 1;
+        state.totalCount += 1;
+
+        const isFever = state.combo >= 3;
+        const baseDmg = Math.max(15, Number(p.damage || 25));
+        const isLastChallenge = mode === "challenge" && state.index + 1 >= initialProblems.length;
+        let dealt = isFever ? baseDmg * 2 : baseDmg;
+        if (isLastChallenge && state.bossHp <= dealt + baseDmg) {
+          dealt = Math.max(dealt, state.bossHp); // Epic finish blow!
+        }
+
+        state.bossHp = Math.max(0, state.bossHp - dealt);
+        const feverScoreMult = isFever ? 1.5 : 1;
+        let gained = Math.round((100 + (state.combo - 1) * 25) * feverScoreMult);
+
+        // Hit animation
+        els.monsterWrap.classList.remove("is-hit");
+        void els.monsterWrap.offsetWidth;
+        els.monsterWrap.classList.add("is-hit");
+        triggerSlash(isFever);
+        triggerArenaShake();
+        spawnDamagePopup(dealt, isFever);
+
+        let bossDefeatedNow = false;
+        if (state.bossHp <= 0) {
+          bossDefeatedNow = true;
+          state.bossDefeatedCount += 1;
+          state.needNewBoss = true;
+          gained += 150;
+          playSfx(["win", "fever", "fanfare", "correct"]);
+          addTimeout(() => {
+            els.monsterWrap.classList.add("is-defeated");
+            addTimeout(() => {
+              els.chestSlot.innerHTML = `
+                <div class="mg-rpg-chest-pop">
+                  ${renderChestSVG()}
+                  <div class="mg-rpg-chest-label">🎁 宝箱ドロップ!! +150pt</div>
+                </div>
+              `;
+            }, 340);
+          }, 260);
+        } else if (isFever) {
+          playSfx(["fever", "playFever", "slash", "attack", "correct"]);
+        } else {
+          playSfx(["slash", "attack", "hit", "correct", "playCorrect"]);
+        }
+
+        state.score += gained;
+        updateBarsAndHud();
+
+        if (bossDefeatedNow) {
+          say(`💥 <strong>${escapeHtml(state.bossName)}を撃破!!</strong> 宝箱をゲット！（+${gained}点）次のボスが待っているぞ！`, true);
+        } else if (isFever) {
+          say(`⚡ <strong>虹色FEVER必殺技!!</strong> ${dealt}の大ダメージ！（+${gained}点）一気にたたみかけよう！`, true);
+        } else {
+          say(`⚔️ クリティカルヒット！${escapeHtml(state.bossName)}に ${dealt} ダメージ！（+${gained}点）`, true);
+        }
+
+        const fbTitle = bossDefeatedNow
+          ? `🎁 ${escapeHtml(state.bossName)} 撃破！宝箱ドロップ！（+${gained}点）`
+          : (isFever ? `⚡ FEVER必殺技ヒット！ -${dealt} DMG（+${gained}点）` : `⚔️ こうげき命中！ -${dealt} DMG（+${gained}点）`);
+        showFeedback(true, fbTitle, renderMath(p.explanation || `正解は ${p.expected} だよ！`));
+      } else {
+        state.combo = 0;
+        state.totalCount += 1;
+        if (mode === "endless") {
+          state.lives = Math.max(0, state.lives - 1);
+        } else {
+          state.playerHp = Math.max(10, state.playerHp - 15);
+        }
+        state.mistakes.push({
+          id: p.id || `rpg_${state.index}`,
+          prompt: p.prompt || "",
+          expected: String(p.expected != null ? p.expected : (choices[correctIdx] || "")),
+          user_answer: String(choices[idx] || ""),
+          hint: p.hint || "",
+          explanation: p.explanation || "",
+          topic: p.topic || "計算ダンジョン"
+        });
+        updateBarsAndHud();
+
+        playSfx(["wrong", "damage", "playWrong", "miss"]);
+        els.monsterWrap.classList.remove("is-attack");
+        void els.monsterWrap.offsetWidth;
+        els.monsterWrap.classList.add("is-attack");
+        els.heroPanel.classList.remove("player-hurt");
+        void els.heroPanel.offsetWidth;
+        els.heroPanel.classList.add("player-hurt");
+        triggerArenaShake();
+
+        say("ガードが少しズレちゃった！でも大丈夫、下の攻略メモと🛡️ヒントシールドで次は必ず反撃できるよ！", false);
+
+        const expHtml = `
+          <div style="margin-bottom:4px;"><strong>正解コマンド：</strong> ${renderMath(p.expected || choices[correctIdx] || "")}</div>
+          <div>${renderMath(p.explanation || "計算の順番や符号をていねいに見直してみよう！")}</div>
+        `;
+        showFeedback(false, "🛡️ おしい！ボスの弱点（解説）をチェックしよう", expHtml);
+      }
+    }
+
+    function showFeedback(isOk, title, bodyHtml) {
+      state.phase = "feedback";
+      const willEnd = (mode === "endless" && state.lives <= 0) ||
+        (mode === "challenge" && state.index + 1 >= initialProblems.length);
+      const btnLabel = willEnd
+        ? "🏆 バトル結果を見る！"
+        : (state.needNewBoss ? "🐉 つぎのボスへ挑む ➔" : "⚔️ つぎのターンへ ➔");
+      els.feedback.className = "mg-rpg-feedback show " + (isOk ? "ok" : "ng");
+      els.feedback.innerHTML = `
+        <div class="mg-rpg-fb-title">${title}</div>
+        <div class="mg-rpg-fb-body">${bodyHtml}</div>
+        <button type="button" class="mg-rpg-next-btn" data-action="next">${btnLabel}</button>
+      `;
+      const nextBtn = els.feedback.querySelector('[data-action="next"]');
+      if (nextBtn) nextBtn.addEventListener("click", advanceNext);
+    }
+
+    function advanceNext() {
+      if (state.phase !== "feedback" || state.destroyed) return;
+      playSfx(["click", "tap", "playClick"]);
+      if (mode === "endless" && state.lives <= 0) {
+        finishGame();
+        return;
+      }
+      if (mode === "challenge" && state.index + 1 >= initialProblems.length) {
+        finishGame();
+        return;
+      }
+      state.index += 1;
+      maybeFetchMore();
+      loadProblem();
+    }
+
+    function loadProblem() {
+      if (state.destroyed) return;
+      if (state.index >= queue.length) {
+        if (mode === "endless" && initialProblems.length > 0) {
+          initialProblems.forEach((p, idx) => {
+            queue.push(Object.assign({}, p, { id: (p.id || "rpg") + "_wrap" + Date.now() + "_" + idx }));
+          });
+        } else {
+          finishGame();
+          return;
+        }
+      }
+
+      const p = queue[state.index];
+      state.currentProblem = p;
+      state.phase = "playing";
+
+      if (state.needNewBoss) {
+        spawnBossFromProblem(p);
+        say(`新たなボス「<strong>${escapeHtml(state.bossName)}</strong>」があらわれた！計算攻撃で倒そう！`, false);
+      } else {
+        els.monsterWrap.classList.remove("is-hit", "is-attack", "is-defeated");
+        say(`${escapeHtml(state.bossName)}はあと HP ${state.bossHp}！この調子で攻めよう！`, false);
+      }
+
+      els.feedback.className = "mg-rpg-feedback";
+      els.feedback.innerHTML = "";
+      els.hintBox.classList.remove("open");
+      els.avatar.classList.remove("shielded");
+      els.hintBox.innerHTML = `<strong>🛡️ ヒントシールド：</strong> ${renderMath(p.hint || "まずは通分・ルートの中・符号を落ち着いて整理してみよう！")}`;
+
+      els.topic.textContent = p.topic || "計算ダンジョン";
+      els.prompt.innerHTML = renderMath(p.prompt || "計算しよう！");
+
+      const choices = Array.isArray(p.choices) ? p.choices : [];
+      els.choices.innerHTML = choices.map((ch, idx) => `
+        <button type="button" class="mg-rpg-choice-btn" data-choice-idx="${idx}">
+          <span class="mg-rpg-cursor">▶</span>
+          <span class="mg-rpg-keycap">${idx + 1}</span>
+          <span>${renderMath(ch)}</span>
+        </button>
+      `).join("");
+
+      els.choices.querySelectorAll(".mg-rpg-choice-btn").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          submitChoice(Number(btn.getAttribute("data-choice-idx")));
+        });
+      });
+
+      updateBarsAndHud();
+    }
+
+    els.btnHint.addEventListener("click", toggleHintShield);
+    els.btnShield.addEventListener("click", toggleHintShield);
+    els.btnFinish.addEventListener("click", () => finishGame());
+
+    els.btnExit.addEventListener("click", () => {
+      playSfx(["click", "tap"]);
+      destroy();
+      if (typeof cb.onExit === "function") cb.onExit();
+    });
+
+    function onKeyDown(e) {
+      if (state.destroyed) return;
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      const tag = e.target && e.target.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+
+      if (state.phase === "feedback") {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          advanceNext();
+        }
+        return;
+      }
+
+      if (state.phase === "playing" && ["1", "2", "3", "4"].includes(e.key)) {
+        e.preventDefault();
+        submitChoice(Number(e.key) - 1);
+      }
+    }
+
+    window.addEventListener("keydown", onKeyDown);
+
+    function destroy() {
+      if (state.destroyed) return;
+      state.destroyed = true;
+      state.timeouts.forEach((id) => clearTimeout(id));
+      state.timeouts.clear();
+      window.removeEventListener("keydown", onKeyDown);
+      container.innerHTML = "";
+    }
+
+    if (queue.length === 0) {
+      els.prompt.textContent = "問題データが見つかりませんでした。";
+      updateBarsAndHud();
+    } else {
+      loadProblem();
+    }
+
+    return { destroy };
+  }
+
+  window.MathGameBossRPG = { mount };
+})();
+
+</script>

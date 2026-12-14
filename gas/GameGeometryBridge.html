@@ -1,0 +1,1459 @@
+<script>
+/* ============================================================================
+ * Game 5: かくど＆ピタゴラス・ブリッジ
+ * Global: window.MathGameGeometryBridge
+ * Contract: mount(container, config, callbacks) -> { destroy() }
+ * ========================================================================== */
+(function () {
+  "use strict";
+
+  const STYLE_ID = "mg-geometry-bridge-styles";
+
+  function injectStyles() {
+    if (document.getElementById(STYLE_ID)) return;
+    const style = document.createElement("style");
+    style.id = STYLE_ID;
+    style.textContent = `
+      .mg-gb-root {
+        position: relative;
+        font-family: "Hiragino Kaku Gothic ProN", "Yu Gothic", "Meiryo", system-ui, -apple-system, sans-serif;
+        color: #f8fafc;
+        background: linear-gradient(160deg, #0c192c 0%, #162a4a 52%, #1e1b4b 100%);
+        border-radius: 20px;
+        padding: 16px;
+        box-shadow: 0 18px 45px rgba(15, 23, 42, 0.45);
+        border: 2px solid rgba(56, 189, 248, 0.35);
+        overflow: hidden;
+        user-select: none;
+        max-width: 920px;
+        margin: 0 auto;
+        box-sizing: border-box;
+      }
+      .mg-gb-root *, .mg-gb-root *::before, .mg-gb-root *::after {
+        box-sizing: border-box;
+      }
+      .mg-gb-root.is-fever {
+        border-color: #fbbf24;
+        box-shadow: 0 0 28px rgba(251, 191, 36, 0.5), 0 18px 45px rgba(15, 23, 42, 0.55);
+      }
+
+      /* Common HUD */
+      .mg-gb-hud {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        background: rgba(15, 23, 42, 0.65);
+        border: 1px solid rgba(148, 163, 184, 0.25);
+        border-radius: 14px;
+        padding: 10px 14px;
+        margin-bottom: 12px;
+      }
+      .mg-gb-hud-left, .mg-gb-hud-center, .mg-gb-hud-right {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        flex-wrap: wrap;
+      }
+      .mg-gb-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 5px 12px;
+        border-radius: 999px;
+        font-weight: 800;
+        font-size: 13px;
+        background: rgba(30, 41, 59, 0.9);
+        border: 1px solid rgba(148, 163, 184, 0.3);
+        color: #e2e8f0;
+      }
+      .mg-gb-pill-score {
+        background: linear-gradient(135deg, #0369a1, #1d4ed8);
+        border-color: rgba(125, 211, 252, 0.55);
+        color: #fef08a;
+      }
+      .mg-gb-pill-combo {
+        background: linear-gradient(135deg, #b45309, #ea580c);
+        border-color: #fdba74;
+        color: #fff;
+        transition: transform 0.2s ease;
+      }
+      .mg-gb-pill-combo.bump { transform: scale(1.18); }
+      .mg-gb-fever-badge {
+        display: none;
+        align-items: center;
+        gap: 4px;
+        padding: 5px 12px;
+        border-radius: 999px;
+        font-weight: 900;
+        font-size: 13px;
+        background: linear-gradient(90deg, #f59e0b, #ef4444, #ec4899, #8b5cf6);
+        background-size: 200% 100%;
+        animation: mgGbRainbow 1.6s linear infinite;
+        color: #fff;
+        box-shadow: 0 0 14px rgba(245, 158, 11, 0.7);
+      }
+      .mg-gb-root.is-fever .mg-gb-fever-badge { display: inline-flex; }
+      @keyframes mgGbRainbow {
+        0% { background-position: 0% 50%; }
+        100% { background-position: 200% 50%; }
+      }
+      .mg-gb-hearts { display: inline-flex; gap: 4px; font-size: 18px; }
+      .mg-gb-heart-lost { opacity: 0.22; filter: grayscale(1); }
+      .mg-gb-prog-wrap {
+        width: 110px;
+        height: 8px;
+        border-radius: 999px;
+        background: rgba(148, 163, 184, 0.22);
+        overflow: hidden;
+      }
+      .mg-gb-prog-fill {
+        height: 100%;
+        background: linear-gradient(90deg, #38bdf8, #34d399);
+        border-radius: 999px;
+        transition: width 0.35s ease;
+      }
+      .mg-gb-btn {
+        cursor: pointer;
+        border: none;
+        border-radius: 10px;
+        padding: 7px 13px;
+        font-size: 13px;
+        font-weight: 800;
+        transition: transform 0.12s ease, filter 0.15s ease;
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+      }
+      .mg-gb-btn:hover { filter: brightness(1.1); transform: translateY(-1px); }
+      .mg-gb-btn:active { transform: translateY(1px) scale(0.97); }
+      .mg-gb-btn-hint { background: linear-gradient(135deg, #f59e0b, #d97706); color: #fff; }
+      .mg-gb-btn-finish { background: linear-gradient(135deg, #10b981, #059669); color: #fff; }
+      .mg-gb-btn-exit {
+        background: rgba(71, 85, 105, 0.85);
+        color: #e2e8f0;
+        border: 1px solid rgba(148, 163, 184, 0.35);
+      }
+
+      /* Partner Bar */
+      .mg-gb-partner {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        margin-bottom: 12px;
+      }
+      .mg-gb-avatar {
+        width: 46px;
+        height: 46px;
+        border-radius: 14px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 25px;
+        flex-shrink: 0;
+        border: 2px solid rgba(255, 255, 255, 0.5);
+        box-shadow: 0 4px 14px rgba(0, 0, 0, 0.3);
+      }
+      .mg-gb-avatar.cheer { animation: mgGbBounce 0.45s ease; }
+      @keyframes mgGbBounce {
+        0%, 100% { transform: translateY(0) scale(1); }
+        40% { transform: translateY(-8px) scale(1.1); }
+        70% { transform: translateY(2px) scale(0.96); }
+      }
+      .mg-gb-bubble {
+        flex: 1;
+        background: rgba(30, 41, 59, 0.86);
+        border: 1px solid rgba(148, 163, 184, 0.3);
+        border-radius: 14px;
+        padding: 9px 14px;
+        font-size: 13.5px;
+        line-height: 1.45;
+        color: #f1f5f9;
+      }
+      .mg-gb-bubble-name {
+        font-weight: 900;
+        font-size: 11.5px;
+        color: #7dd3fc;
+        margin-bottom: 2px;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+      .mg-gb-topic-tag {
+        background: rgba(14, 165, 233, 0.25);
+        border: 1px solid rgba(56, 189, 248, 0.45);
+        color: #bae6fd;
+        padding: 1px 8px;
+        border-radius: 999px;
+        font-size: 11px;
+        font-weight: 800;
+      }
+
+      /* Hint Drawer */
+      .mg-gb-hint-box {
+        display: none;
+        background: linear-gradient(135deg, rgba(245, 158, 11, 0.18), rgba(217, 119, 6, 0.12));
+        border: 1.5px solid rgba(251, 191, 36, 0.55);
+        border-radius: 12px;
+        padding: 10px 14px;
+        margin-bottom: 12px;
+        font-size: 13.5px;
+        color: #fef3c7;
+      }
+      .mg-gb-hint-box.open { display: block; }
+
+      /* Adventure Canyon + Diagram Grid */
+      .mg-gb-stage-grid {
+        display: grid;
+        grid-template-columns: 1.05fr 1fr;
+        gap: 12px;
+        margin-bottom: 12px;
+      }
+      .mg-gb-card {
+        background: rgba(15, 23, 42, 0.78);
+        border: 2px solid rgba(56, 189, 248, 0.32);
+        border-radius: 16px;
+        padding: 10px;
+        position: relative;
+        overflow: hidden;
+      }
+      .mg-gb-card-label {
+        position: absolute;
+        top: 8px;
+        left: 10px;
+        z-index: 3;
+        font-size: 11px;
+        font-weight: 900;
+        padding: 3px 9px;
+        border-radius: 999px;
+        background: rgba(15, 23, 42, 0.8);
+        border: 1px solid rgba(148, 163, 184, 0.35);
+        color: #bae6fd;
+      }
+      .mg-gb-svg {
+        width: 100%;
+        height: auto;
+        display: block;
+      }
+      .mg-gb-bridge-wobble {
+        animation: mgGbWobble 0.48s ease;
+        transform-origin: center;
+      }
+      @keyframes mgGbWobble {
+        0%, 100% { transform: rotate(0deg) translateY(0); }
+        20% { transform: rotate(-3deg) translateY(3px); }
+        45% { transform: rotate(3.5deg) translateY(-2px); }
+        70% { transform: rotate(-2deg) translateY(2px); }
+      }
+      .mg-gb-flag-wave {
+        animation: mgGbFlag 1.8s ease-in-out infinite;
+        transform-origin: 294px 66px;
+      }
+      @keyframes mgGbFlag {
+        0%, 100% { transform: skewY(0deg); }
+        50% { transform: skewY(-5deg); }
+      }
+
+      /* Prompt & Choices */
+      .mg-gb-prompt {
+        background: rgba(15, 23, 42, 0.76);
+        border: 1px solid rgba(129, 140, 248, 0.35);
+        border-radius: 14px;
+        padding: 11px 16px;
+        margin-bottom: 12px;
+        text-align: center;
+        font-size: 16.5px;
+        font-weight: 800;
+        line-height: 1.5;
+      }
+      .mg-gb-choices {
+        display: grid;
+        grid-template-columns: repeat(2, 1fr);
+        gap: 10px;
+      }
+      .mg-gb-choice-btn {
+        cursor: pointer;
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        padding: 13px 16px;
+        border-radius: 14px;
+        background: linear-gradient(145deg, rgba(30, 41, 59, 0.95), rgba(51, 65, 85, 0.88));
+        border: 2px solid rgba(148, 163, 184, 0.35);
+        color: #f8fafc;
+        font-size: 19px;
+        font-weight: 900;
+        text-align: left;
+        transition: transform 0.12s ease, border-color 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
+      }
+      .mg-gb-choice-btn:hover:not(:disabled) {
+        transform: translateY(-2px);
+        border-color: #38bdf8;
+        background: linear-gradient(145deg, rgba(12, 74, 110, 0.92), rgba(30, 58, 138, 0.92));
+        box-shadow: 0 6px 18px rgba(56, 189, 248, 0.25);
+      }
+      .mg-gb-choice-btn:disabled { cursor: default; opacity: 0.88; }
+      .mg-gb-choice-btn.is-correct {
+        background: linear-gradient(135deg, #059669, #10b981);
+        border-color: #a7f3d0;
+        color: #fff;
+        box-shadow: 0 0 20px rgba(16, 185, 129, 0.55);
+      }
+      .mg-gb-choice-btn.is-wrong {
+        background: linear-gradient(135deg, #b91c1c, #dc2626);
+        border-color: #fca5a5;
+        color: #fff;
+      }
+      .mg-gb-keycap {
+        width: 28px;
+        height: 28px;
+        border-radius: 8px;
+        background: rgba(255, 255, 255, 0.14);
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 13px;
+        font-weight: 900;
+        flex-shrink: 0;
+      }
+
+      /* Feedback Box */
+      .mg-gb-feedback {
+        display: none;
+        border-radius: 14px;
+        padding: 14px 16px;
+        margin-top: 12px;
+      }
+      .mg-gb-feedback.show { display: block; }
+      .mg-gb-feedback.ok {
+        background: linear-gradient(135deg, rgba(6, 95, 70, 0.85), rgba(4, 120, 87, 0.72));
+        border: 2px solid #34d399;
+      }
+      .mg-gb-feedback.ng {
+        background: linear-gradient(135deg, rgba(124, 45, 18, 0.85), rgba(154, 52, 18, 0.72));
+        border: 2px solid #fb923c;
+      }
+      .mg-gb-fb-title { font-size: 16px; font-weight: 900; margin-bottom: 6px; }
+      .mg-gb-fb-body { font-size: 13.5px; line-height: 1.55; color: #f8fafc; }
+      .mg-gb-next-btn {
+        margin-top: 10px;
+        cursor: pointer;
+        border: none;
+        border-radius: 12px;
+        padding: 10px 22px;
+        font-size: 15px;
+        font-weight: 900;
+        background: linear-gradient(135deg, #38bdf8, #6366f1);
+        color: #fff;
+        box-shadow: 0 5px 15px rgba(56, 189, 248, 0.4);
+      }
+      .mg-gb-next-btn:hover { filter: brightness(1.1); }
+
+      @media (max-width: 720px) {
+        .mg-gb-root { padding: 12px; }
+        .mg-gb-stage-grid { grid-template-columns: 1fr; }
+        .mg-gb-choices { grid-template-columns: 1fr; }
+      }
+    `;
+    document.head.appendChild(style);
+  }
+
+  function escapeHtml(str) {
+    return String(str == null ? "" : str)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+  }
+
+  function fallbackRenderMath(str) {
+    const raw = String(str == null ? "" : str);
+    return escapeHtml(raw).replace(/\$([^$]+)\$/g, (_, inner) => {
+      const html = inner
+        .replace(/\\frac\{([^}]+)\}\{([^}]+)\}/g, "<span style=\"display:inline-flex;flex-direction:column;align-items:center;vertical-align:middle;font-size:0.85em;line-height:1.1;margin:0 2px;\"><span style=\"border-bottom:1.5px solid currentColor;padding:0 3px;\">$1</span><span style=\"padding:0 3px;\">$2</span></span>")
+        .replace(/\\sqrt\{([^}]+)\}/g, "√$1")
+        .replace(/\\times/g, "×")
+        .replace(/\\div/g, "÷")
+        .replace(/\\pm/g, "±")
+        .replace(/\\pi/g, "π")
+        .replace(/\^\\circ/g, "°")
+        .replace(/\^\{([^}]+)\}/g, "<sup>$1</sup>")
+        .replace(/\^(\d+)/g, "<sup>$1</sup>");
+      return "<span class=\"mg-math-inline\">" + html + "</span>";
+    });
+  }
+
+  const KNOWN_SFX = {
+    click: true, move: true, correct: true, wrong: true,
+    combo: true, fever: true, laser: true, hit: true,
+    gacha: true, rank_s: true, clear: true
+  };
+
+  function createSfxHelper(sfxObj) {
+    const sfx = sfxObj || (typeof window !== "undefined" ? window.ArcadeSFX : null);
+    return function play(names) {
+      if (!sfx) return;
+      const list = Array.isArray(names) ? names : [names];
+      if (typeof sfx.play === "function") {
+        for (let i = 0; i < list.length; i++) {
+          if (KNOWN_SFX[list[i]]) {
+            try { sfx.play(list[i]); return; } catch (_) {}
+          }
+        }
+      }
+      for (let i = 0; i < list.length; i++) {
+        const fn = sfx[list[i]];
+        if (typeof fn === "function") {
+          try { fn.call(sfx); return; } catch (_) {}
+        }
+      }
+      if (typeof sfx.play === "function") {
+        try { sfx.play(list[0]); } catch (_) {}
+      }
+    };
+  }
+
+  function extractNumbers(text) {
+    const matches = String(text || "").match(/\d+(?:\.\d+)?/g);
+    return matches ? matches.map(Number) : [];
+  }
+
+  function degToRad(d) {
+    return (d * Math.PI) / 180;
+  }
+
+  function polar(cx, cy, r, deg) {
+    const rad = degToRad(deg);
+    return { x: cx + r * Math.cos(rad), y: cy + r * Math.sin(rad) };
+  }
+
+  function svgArcPath(cx, cy, r, startDeg, endDeg) {
+    let diff = endDeg - startDeg;
+    while (diff < 0) diff += 360;
+    const largeArc = diff > 180 ? 1 : 0;
+    const p1 = polar(cx, cy, r, startDeg);
+    const p2 = polar(cx, cy, r, endDeg);
+    return `M ${cx.toFixed(1)} ${cy.toFixed(1)} L ${p1.x.toFixed(1)} ${p1.y.toFixed(1)} A ${r} ${r} 0 ${largeArc} 1 ${p2.x.toFixed(1)} ${p2.y.toFixed(1)} Z`;
+  }
+
+  function svgArcStroke(cx, cy, r, startDeg, endDeg) {
+    let diff = endDeg - startDeg;
+    while (diff < 0) diff += 360;
+    const largeArc = diff > 180 ? 1 : 0;
+    const p1 = polar(cx, cy, r, startDeg);
+    const p2 = polar(cx, cy, r, endDeg);
+    return `M ${p1.x.toFixed(1)} ${p1.y.toFixed(1)} A ${r} ${r} 0 ${largeArc} 1 ${p2.x.toFixed(1)} ${p2.y.toFixed(1)}`;
+  }
+
+  function fmtSvgLabel(val) {
+    if (val == null) return "?";
+    return String(val)
+      .replace(/\$/g, "")
+      .replace(/\\sqrt\{([^}]+)\}/g, "√$1")
+      .replace(/\\pi/g, "π")
+      .replace(/\^\\circ/g, "°");
+  }
+
+  /* ==========================================================================
+   * 6 Precision SVG Math Diagram Renderers (viewBox 0 0 360 220)
+   * ======================================================================== */
+  function renderParallelAnglesSVG(params, prompt) {
+    const nums = extractNumbers(prompt);
+    const known = Number(params.known_angle ?? params.angle ?? params.given ?? params.a ?? nums[0] ?? 55);
+    const rel = String(params.rel || params.relation || params.kind || "alternate").toLowerCase();
+
+    // Special case: zigzag / bent line if angle2 or rel === 'zigzag'
+    if (rel.includes("zig") || rel.includes("bent") || params.angle2 != null) {
+      const a1 = Number(params.angle1 ?? params.a ?? known ?? 35);
+      const a2 = Number(params.angle2 ?? params.b ?? nums[1] ?? 45);
+      return `
+        <svg class="mg-gb-svg" viewBox="0 0 360 220" aria-label="平行線と折れ線の角">
+          <rect x="0" y="0" width="360" height="220" rx="12" fill="#0f172a"/>
+          <line x1="28" y1="54" x2="332" y2="54" stroke="#38bdf8" stroke-width="3.5" stroke-linecap="round"/>
+          <line x1="28" y1="168" x2="332" y2="168" stroke="#38bdf8" stroke-width="3.5" stroke-linecap="round"/>
+          <line x1="56" y1="112" x2="304" y2="112" stroke="#94a3b8" stroke-width="1.8" stroke-dasharray="6 5"/>
+          <text x="312" y="48" fill="#7dd3fc" font-size="13" font-weight="800">ℓ</text>
+          <text x="312" y="162" fill="#7dd3fc" font-size="13" font-weight="800">m</text>
+          <text x="38" y="59" fill="#38bdf8" font-size="14" font-weight="900">&gt;&gt;</text>
+          <text x="38" y="173" fill="#38bdf8" font-size="14" font-weight="900">&gt;&gt;</text>
+          <polyline points="116,54 226,112 126,168" fill="none" stroke="#f8fafc" stroke-width="3.5" stroke-linejoin="round"/>
+          <path d="${svgArcPath(116, 54, 28, 0, 28)}" fill="rgba(56,189,248,0.35)" stroke="#38bdf8" stroke-width="2"/>
+          <text x="150" y="70" fill="#7dd3fc" font-size="14" font-weight="900">${a1}°</text>
+          <path d="${svgArcPath(126, 168, 28, 330, 360)}" fill="rgba(52,211,153,0.35)" stroke="#34d399" stroke-width="2"/>
+          <text x="158" y="160" fill="#6ee7b7" font-size="14" font-weight="900">${a2}°</text>
+          <path d="${svgArcPath(226, 112, 26, 152, 208)}" fill="rgba(251,191,36,0.4)" stroke="#fbbf24" stroke-width="2.5"/>
+          <text x="180" y="117" fill="#fde047" font-size="17" font-weight="900">x</text>
+          <text x="180" y="202" text-anchor="middle" fill="#cbd5e1" font-size="12" font-weight="700">ℓ // m（補助線をイメージしよう）</text>
+        </svg>
+      `;
+    }
+
+    const visAngle = Math.max(36, Math.min(144, known));
+    const y1 = 68;
+    const y2 = 152;
+    const midX = 180;
+    const midY = (y1 + y2) / 2;
+    const rad = degToRad(visAngle);
+    const dxPerY = 1 / Math.tan(rad); // positive for acute leaning /
+    const topX = midX + dxPerY * (midY - y1);
+    const botX = midX - dxPerY * (y2 - midY);
+    const extTopX = topX + dxPerY * 44;
+    const extTopY = y1 - 44;
+    const extBotX = botX - dxPerY * 44;
+    const extBotY = y2 + 44;
+
+    // Angle of transversal going upward-right from intersection: -visAngle deg in SVG coords
+    const upRightDeg = (360 - visAngle) % 360;
+    const downLeftDeg = (180 - visAngle + 360) % 360;
+
+    let knownArc = "";
+    let knownLabel = { x: 0, y: 0 };
+    let targetArc = "";
+    let targetLabel = { x: 0, y: 0 };
+    let relLabel = "ℓ // m";
+
+    if (rel.includes("correspond") || rel.includes("同位")) {
+      relLabel = "ℓ // m（同位角）";
+      // Upper-right above top line -> Upper-right above bottom line
+      knownArc = svgArcPath(topX, y1, 28, upRightDeg, 360);
+      knownLabel = polar(topX, y1, 44, (upRightDeg + 360) / 2);
+      targetArc = svgArcPath(botX, y2, 28, upRightDeg, 360);
+      targetLabel = polar(botX, y2, 44, (upRightDeg + 360) / 2);
+    } else if (rel.includes("vert") || rel.includes("対頂")) {
+      relLabel = "対頂角";
+      knownArc = svgArcPath(topX, y1, 28, upRightDeg, 360);
+      knownLabel = polar(topX, y1, 44, (upRightDeg + 360) / 2);
+      targetArc = svgArcPath(topX, y1, 28, downLeftDeg, 180);
+      targetLabel = polar(topX, y1, 44, (downLeftDeg + 180) / 2);
+    } else if (rel.includes("supp") || rel.includes("same") || rel.includes("co") || rel.includes("補") || rel.includes("同側")) {
+      relLabel = "ℓ // m（同側内角）";
+      // Lower-right under top line (0 to downLeftDeg) & Upper-right above bottom line (upRightDeg to 360)
+      knownArc = svgArcPath(topX, y1, 28, 0, downLeftDeg);
+      knownLabel = polar(topX, y1, 44, downLeftDeg / 2);
+      targetArc = svgArcPath(botX, y2, 28, upRightDeg, 360);
+      targetLabel = polar(botX, y2, 44, (upRightDeg + 360) / 2);
+    } else {
+      // Alternate interior angles (錯角)
+      relLabel = "ℓ // m（錯角）";
+      // Lower-left under top line (downLeftDeg to 180) & Upper-right above bottom line (upRightDeg to 360)
+      knownArc = svgArcPath(topX, y1, 28, downLeftDeg, 180);
+      knownLabel = polar(topX, y1, 46, (downLeftDeg + 180) / 2);
+      targetArc = svgArcPath(botX, y2, 28, upRightDeg, 360);
+      targetLabel = polar(botX, y2, 46, (upRightDeg + 360) / 2);
+    }
+
+    return `
+      <svg class="mg-gb-svg" viewBox="0 0 360 220" aria-label="平行線と角の図">
+        <rect x="0" y="0" width="360" height="220" rx="12" fill="#0f172a"/>
+        <line x1="28" y1="${y1}" x2="332" y2="${y1}" stroke="#38bdf8" stroke-width="3.5" stroke-linecap="round"/>
+        <line x1="28" y1="${y2}" x2="332" y2="${y2}" stroke="#38bdf8" stroke-width="3.5" stroke-linecap="round"/>
+        <text x="316" y="${y1 - 8}" fill="#7dd3fc" font-size="14" font-weight="900">ℓ</text>
+        <text x="316" y="${y2 - 8}" fill="#7dd3fc" font-size="14" font-weight="900">m</text>
+        <text x="38" y="${y1 + 5}" fill="#38bdf8" font-size="15" font-weight="900">&gt;&gt;</text>
+        <text x="38" y="${y2 + 5}" fill="#38bdf8" font-size="15" font-weight="900">&gt;&gt;</text>
+        <line x1="${extTopX.toFixed(1)}" y1="${extTopY.toFixed(1)}" x2="${extBotX.toFixed(1)}" y2="${extBotY.toFixed(1)}" stroke="#f8fafc" stroke-width="3.2" stroke-linecap="round"/>
+        <path d="${knownArc}" fill="rgba(56,189,248,0.42)" stroke="#38bdf8" stroke-width="2.2"/>
+        <path d="${targetArc}" fill="rgba(251,191,36,0.45)" stroke="#fbbf24" stroke-width="2.5"/>
+        <text x="${knownLabel.x.toFixed(1)}" y="${(knownLabel.y + 5).toFixed(1)}" text-anchor="middle" fill="#bae6fd" font-size="15" font-weight="900">${known}°</text>
+        <text x="${targetLabel.x.toFixed(1)}" y="${(targetLabel.y + 5).toFixed(1)}" text-anchor="middle" fill="#fde047" font-size="17" font-weight="900">x</text>
+        <text x="180" y="206" text-anchor="middle" fill="#94a3b8" font-size="12" font-weight="800">${escapeHtml(relLabel)}</text>
+      </svg>
+    `;
+  }
+
+  function renderTriangleAngleSVG(params, prompt) {
+    const nums = extractNumbers(prompt);
+    const pText = String(prompt || "");
+    const isExterior = Boolean(params.exterior) || String(params.ask || params.kind || "").includes("ext") || pText.includes("外角");
+    const isIsosceles = Boolean(params.isosceles) || String(params.kind || "").includes("iso") || pText.includes("二等辺");
+    const a = Number(params.a ?? params.angle1 ?? params.known1 ?? (Array.isArray(params.angles) ? params.angles[0] : undefined) ?? nums[0] ?? 50);
+    const b = Number(params.b ?? params.angle2 ?? params.known2 ?? (Array.isArray(params.angles) ? params.angles[1] : undefined) ?? nums[1] ?? 65);
+
+    if (isExterior) {
+      return `
+        <svg class="mg-gb-svg" viewBox="0 0 360 220" aria-label="三角形と外角の図">
+          <rect x="0" y="0" width="360" height="220" rx="12" fill="#0f172a"/>
+          <polygon points="62,168 232,168 158,48" fill="rgba(56,189,248,0.14)" stroke="#e2e8f0" stroke-width="3.2" stroke-linejoin="round"/>
+          <line x1="232" y1="168" x2="322" y2="168" stroke="#fbbf24" stroke-width="3.2" stroke-linecap="round"/>
+          <path d="${svgArcPath(158, 48, 28, 58, 129)}" fill="rgba(56,189,248,0.42)" stroke="#38bdf8" stroke-width="2"/>
+          <text x="156" y="95" text-anchor="middle" fill="#7dd3fc" font-size="15" font-weight="900">${a}°</text>
+          <path d="${svgArcPath(62, 168, 30, 309, 360)}" fill="rgba(52,211,153,0.4)" stroke="#34d399" stroke-width="2"/>
+          <text x="108" y="158" text-anchor="middle" fill="#6ee7b7" font-size="15" font-weight="900">${b}°</text>
+          <path d="${svgArcPath(232, 168, 32, 238, 360)}" fill="rgba(251,191,36,0.45)" stroke="#fbbf24" stroke-width="2.5"/>
+          <text x="276" y="146" text-anchor="middle" fill="#fde047" font-size="18" font-weight="900">x</text>
+          <text x="180" y="204" text-anchor="middle" fill="#94a3b8" font-size="12" font-weight="800">三角形の外角 = となりにない2つの内角の和</text>
+        </svg>
+      `;
+    }
+
+    if (isIsosceles) {
+      const topKnown = params.vertex_angle != null || pText.includes("頂角");
+      const given = Number(params.vertex_angle ?? params.base_angle ?? a ?? 40);
+      return `
+        <svg class="mg-gb-svg" viewBox="0 0 360 220" aria-label="二等辺三角形の図">
+          <rect x="0" y="0" width="360" height="220" rx="12" fill="#0f172a"/>
+          <polygon points="180,36 86,174 274,174" fill="rgba(168,85,247,0.14)" stroke="#e2e8f0" stroke-width="3.2" stroke-linejoin="round"/>
+          <!-- Equal side ticks -->
+          <line x1="125" y1="100" x2="140" y2="110" stroke="#38bdf8" stroke-width="3"/>
+          <line x1="235" y1="100" x2="220" y2="110" stroke="#38bdf8" stroke-width="3"/>
+          <path d="${svgArcPath(180, 36, 28, 56, 124)}" fill="${topKnown ? "rgba(56,189,248,0.42)" : "rgba(251,191,36,0.45)"}" stroke="${topKnown ? "#38bdf8" : "#fbbf24"}" stroke-width="2.2"/>
+          <text x="180" y="84" text-anchor="middle" fill="${topKnown ? "#7dd3fc" : "#fde047"}" font-size="16" font-weight="900">${topKnown ? given + "°" : "x"}</text>
+          <path d="${svgArcPath(86, 174, 30, 304, 360)}" fill="${topKnown ? "rgba(251,191,36,0.45)" : "rgba(56,189,248,0.42)"}" stroke="${topKnown ? "#fbbf24" : "#38bdf8"}" stroke-width="2.2"/>
+          <text x="132" y="164" text-anchor="middle" fill="${topKnown ? "#fde047" : "#7dd3fc"}" font-size="16" font-weight="900">${topKnown ? "x" : given + "°"}</text>
+          <path d="${svgArcPath(274, 174, 30, 180, 236)}" fill="${topKnown ? "rgba(251,191,36,0.28)" : "rgba(56,189,248,0.28)"}" stroke="${topKnown ? "#fbbf24" : "#38bdf8"}" stroke-width="2"/>
+          <text x="180" y="204" text-anchor="middle" fill="#94a3b8" font-size="12" font-weight="800">二等辺三角形（2つの底角は等しい！）</text>
+        </svg>
+      `;
+    }
+
+    const isRight = a === 90 || b === 90;
+    const nonRight = a === 90 ? b : a;
+    if (isRight) {
+      return `
+        <svg class="mg-gb-svg" viewBox="0 0 360 220" aria-label="直角三角形の角">
+          <rect x="0" y="0" width="360" height="220" rx="12" fill="#0f172a"/>
+          <polygon points="88,48 88,174 282,174" fill="rgba(56,189,248,0.14)" stroke="#e2e8f0" stroke-width="3.2" stroke-linejoin="round"/>
+          <polyline points="88,154 108,154 108,174" fill="none" stroke="#38bdf8" stroke-width="2.6"/>
+          <path d="${svgArcPath(282, 174, 36, 180, 213)}" fill="rgba(52,211,153,0.42)" stroke="#34d399" stroke-width="2.2"/>
+          <text x="234" y="164" text-anchor="middle" fill="#6ee7b7" font-size="15" font-weight="900">${nonRight}°</text>
+          <path d="${svgArcPath(88, 48, 30, 33, 90)}" fill="rgba(251,191,36,0.45)" stroke="#fbbf24" stroke-width="2.5"/>
+          <text x="115" y="92" text-anchor="middle" fill="#fde047" font-size="18" font-weight="900">x</text>
+          <text x="180" y="204" text-anchor="middle" fill="#94a3b8" font-size="12" font-weight="800">直角三角形（内角の和 = 180°）</text>
+        </svg>
+      `;
+    }
+
+    return `
+      <svg class="mg-gb-svg" viewBox="0 0 360 220" aria-label="三角形の内角の図">
+        <rect x="0" y="0" width="360" height="220" rx="12" fill="#0f172a"/>
+        <polygon points="74,174 288,174 168,42" fill="rgba(56,189,248,0.14)" stroke="#e2e8f0" stroke-width="3.2" stroke-linejoin="round"/>
+        <path d="${svgArcPath(74, 174, 30, 305, 360)}" fill="rgba(56,189,248,0.42)" stroke="#38bdf8" stroke-width="2"/>
+        <text x="120" y="162" text-anchor="middle" fill="#7dd3fc" font-size="15" font-weight="900">${a}°</text>
+        <path d="${svgArcPath(288, 174, 30, 180, 228)}" fill="rgba(52,211,153,0.42)" stroke="#34d399" stroke-width="2"/>
+        <text x="242" y="162" text-anchor="middle" fill="#6ee7b7" font-size="15" font-weight="900">${b}°</text>
+        <path d="${svgArcPath(168, 42, 28, 48, 125)}" fill="rgba(251,191,36,0.45)" stroke="#fbbf24" stroke-width="2.5"/>
+        <text x="169" y="90" text-anchor="middle" fill="#fde047" font-size="18" font-weight="900">x</text>
+        <text x="180" y="204" text-anchor="middle" fill="#94a3b8" font-size="12" font-weight="800">三角形の内角の和 = 180°</text>
+      </svg>
+    `;
+  }
+
+  function renderPolygonSumSVG(params, prompt) {
+    const nums = extractNumbers(prompt);
+    const rawN = Number(params.sides ?? params.n ?? params.vertices ?? nums[0] ?? 5);
+    const n = Math.max(3, Math.min(12, Math.round(rawN || 5)));
+    const cx = 180;
+    const cy = 104;
+    const r = 74;
+    const pts = [];
+    for (let i = 0; i < n; i++) {
+      const deg = -90 + (360 * i) / n;
+      pts.push(polar(cx, cy, r, deg));
+    }
+
+    const triFills = [
+      "rgba(56,189,248,0.22)",
+      "rgba(129,140,248,0.22)",
+      "rgba(52,211,153,0.22)",
+      "rgba(251,191,36,0.22)",
+      "rgba(244,114,182,0.22)"
+    ];
+    let trisSvg = "";
+    let diagsSvg = "";
+    for (let i = 1; i < n - 1; i++) {
+      const p0 = pts[0];
+      const p1 = pts[i];
+      const p2 = pts[i + 1];
+      const fill = triFills[(i - 1) % triFills.length];
+      trisSvg += `<polygon points="${p0.x.toFixed(1)},${p0.y.toFixed(1)} ${p1.x.toFixed(1)},${p1.y.toFixed(1)} ${p2.x.toFixed(1)},${p2.y.toFixed(1)}" fill="${fill}"/>`;
+      const mx = (p0.x + p1.x + p2.x) / 3;
+      const my = (p0.y + p1.y + p2.y) / 3;
+      if (n <= 9) {
+        trisSvg += `<text x="${mx.toFixed(1)}" y="${(my + 4).toFixed(1)}" text-anchor="middle" fill="#e2e8f0" font-size="11" font-weight="800" opacity="0.85">${i}</text>`;
+      }
+      if (i >= 2) {
+        diagsSvg += `<line x1="${p0.x.toFixed(1)}" y1="${p0.y.toFixed(1)}" x2="${p1.x.toFixed(1)}" y2="${p1.y.toFixed(1)}" stroke="#fbbf24" stroke-width="2" stroke-dasharray="5 4"/>`;
+      }
+    }
+    const polyPts = pts.map((pt) => `${pt.x.toFixed(1)},${pt.y.toFixed(1)}`).join(" ");
+    const dotsSvg = pts.map((pt, idx) => `<circle cx="${pt.x.toFixed(1)}" cy="${pt.y.toFixed(1)}" r="${idx === 0 ? 5 : 3.5}" fill="${idx === 0 ? "#fde047" : "#38bdf8"}"/>`).join("");
+
+    const askPoly = String(params.ask || "").toLowerCase();
+    const polyCaption = askPoly.includes("regular_interior")
+      ? `正${n}角形：1つの内角 = 180° × (${n} - 2) ÷ ${n}`
+      : askPoly.includes("ext")
+        ? `正${n}角形：1つの外角 = 360° ÷ ${n}`
+        : `${n}角形 → 三角形が ${n - 2} こできるよ！`;
+
+    return `
+      <svg class="mg-gb-svg" viewBox="0 0 360 220" aria-label="多角形と対角線分割">
+        <rect x="0" y="0" width="360" height="220" rx="12" fill="#0f172a"/>
+        ${trisSvg}
+        <polygon points="${polyPts}" fill="none" stroke="#e2e8f0" stroke-width="3" stroke-linejoin="round"/>
+        ${diagsSvg}
+        ${dotsSvg}
+        <text x="180" y="204" text-anchor="middle" fill="#cbd5e1" font-size="12.5" font-weight="800">${escapeHtml(polyCaption)}</text>
+      </svg>
+    `;
+  }
+
+  function renderInscribedAngleSVG(params, prompt) {
+    const nums = extractNumbers(prompt);
+    const pText = String(prompt || "");
+    const askRaw = String(params.ask || params.target || "").toLowerCase();
+    let askCentral = false;
+    if (askRaw.includes("insc")) {
+      askCentral = false;
+    } else if (askRaw.includes("cent")) {
+      askCentral = true;
+    } else if (params.inscribed != null && params.central == null) {
+      askCentral = true;
+    } else {
+      askCentral = pText.includes("中心角 x") || pText.includes("中心角 $x");
+    }
+    const centralVal = Number(params.central ?? params.center_angle ?? params.central_angle ?? (askCentral ? (nums[0] ? nums[0] * 2 : 100) : (nums[0] ?? 110)));
+    const inscribedVal = Number(params.inscribed ?? params.circum_angle ?? Math.round(centralVal / 2));
+
+    const cx = 180;
+    const cy = 108;
+    const r = 74;
+    const isSemi = centralVal === 180 || pText.includes("直径") || pText.includes("半円");
+
+    const halfSpread = isSemi ? 90 : Math.max(28, Math.min(78, centralVal / 2));
+    const degA = 90 + halfSpread; // bottom-left
+    const degB = 90 - halfSpread; // bottom-right
+    const degP = isSemi ? 245 : 258; // top-left-ish for nice view
+
+    const ptA = polar(cx, cy, r, degA);
+    const ptB = polar(cx, cy, r, degB);
+    const ptP = polar(cx, cy, r, degP);
+
+    const centralArc = svgArcPath(cx, cy, 24, degB, degA);
+    const angPA = (Math.atan2(ptA.y - ptP.y, ptA.x - ptP.x) * 180 / Math.PI + 360) % 360;
+    const angPB = (Math.atan2(ptB.y - ptP.y, ptB.x - ptP.x) * 180 / Math.PI + 360) % 360;
+    const inscArc = svgArcPath(ptP.x, ptP.y, 26, Math.min(angPA, angPB), Math.max(angPA, angPB));
+    const highlightArc = svgArcStroke(cx, cy, r, degB, degA);
+
+    return `
+      <svg class="mg-gb-svg" viewBox="0 0 360 220" aria-label="円周角と中心角の図">
+        <rect x="0" y="0" width="360" height="220" rx="12" fill="#0f172a"/>
+        <circle cx="${cx}" cy="${cy}" r="${r}" fill="rgba(30,41,59,0.55)" stroke="#64748b" stroke-width="2.4"/>
+        <!-- Highlighted Arc AB -->
+        <path d="${highlightArc}" fill="none" stroke="#fbbf24" stroke-width="5.5" stroke-linecap="round"/>
+        <!-- Chords PA, PB -->
+        <line x1="${ptP.x.toFixed(1)}" y1="${ptP.y.toFixed(1)}" x2="${ptA.x.toFixed(1)}" y2="${ptA.y.toFixed(1)}" stroke="#e2e8f0" stroke-width="2.6"/>
+        <line x1="${ptP.x.toFixed(1)}" y1="${ptP.y.toFixed(1)}" x2="${ptB.x.toFixed(1)}" y2="${ptB.y.toFixed(1)}" stroke="#e2e8f0" stroke-width="2.6"/>
+        <!-- Radii OA, OB -->
+        <line x1="${cx}" y1="${cy}" x2="${ptA.x.toFixed(1)}" y2="${ptA.y.toFixed(1)}" stroke="#38bdf8" stroke-width="2.4" stroke-dasharray="${isSemi ? "0" : "4 3"}"/>
+        <line x1="${cx}" y1="${cy}" x2="${ptB.x.toFixed(1)}" y2="${ptB.y.toFixed(1)}" stroke="#38bdf8" stroke-width="2.4" stroke-dasharray="${isSemi ? "0" : "4 3"}"/>
+        <!-- Angle sectors -->
+        <path d="${centralArc}" fill="${askCentral ? "rgba(251,191,36,0.45)" : "rgba(56,189,248,0.42)"}" stroke="${askCentral ? "#fbbf24" : "#38bdf8"}" stroke-width="2"/>
+        <path d="${inscArc}" fill="${askCentral ? "rgba(56,189,248,0.42)" : "rgba(251,191,36,0.45)"}" stroke="${askCentral ? "#38bdf8" : "#fbbf24"}" stroke-width="2.2"/>
+        <!-- Center & Vertices -->
+        <circle cx="${cx}" cy="${cy}" r="4.5" fill="#38bdf8"/>
+        <circle cx="${ptA.x.toFixed(1)}" cy="${ptA.y.toFixed(1)}" r="4" fill="#fbbf24"/>
+        <circle cx="${ptB.x.toFixed(1)}" cy="${ptB.y.toFixed(1)}" r="4" fill="#fbbf24"/>
+        <circle cx="${ptP.x.toFixed(1)}" cy="${ptP.y.toFixed(1)}" r="4" fill="#f8fafc"/>
+        <!-- Labels -->
+        <text x="${cx + 12}" y="${cy - 4}" fill="#94a3b8" font-size="12" font-weight="800">O</text>
+        <text x="${(ptA.x - 14).toFixed(1)}" y="${(ptA.y + 12).toFixed(1)}" fill="#fde047" font-size="12" font-weight="800">A</text>
+        <text x="${(ptB.x + 10).toFixed(1)}" y="${(ptB.y + 12).toFixed(1)}" fill="#fde047" font-size="12" font-weight="800">B</text>
+        <text x="${(ptP.x - 10).toFixed(1)}" y="${(ptP.y - 8).toFixed(1)}" fill="#f8fafc" font-size="12" font-weight="800">P</text>
+        <text x="${cx}" y="${cy + 39}" text-anchor="middle" fill="${askCentral ? "#fde047" : "#7dd3fc"}" font-size="15" font-weight="900">${askCentral ? "x" : centralVal + "°"}</text>
+        <text x="${(ptP.x + 14).toFixed(1)}" y="${(ptP.y + 42).toFixed(1)}" text-anchor="middle" fill="${askCentral ? "#7dd3fc" : "#fde047"}" font-size="16" font-weight="900">${askCentral ? inscribedVal + "°" : "x"}</text>
+        <text x="180" y="206" text-anchor="middle" fill="#cbd5e1" font-size="12" font-weight="800">同じ弧AB：円周角 = 中心角の半分！</text>
+      </svg>
+    `;
+  }
+
+  function renderPythagorasSVG(params, prompt) {
+    const nums = extractNumbers(prompt);
+    const ask = String(params.ask || "c").toLowerCase();
+    const rawA = params.a ?? params.leg1 ?? nums[0] ?? 3;
+    const rawB = params.b ?? params.leg2 ?? nums[1] ?? 4;
+    const rawC = params.c ?? params.hyp ?? params.hypotenuse ?? (ask === "c" ? "?" : (nums[1] ?? 5));
+
+    const numA = Number(rawA) || 4;
+    const numB = Number(rawB) || 6;
+    const ratio = Math.max(0.55, Math.min(1.85, numB / Math.max(1, numA)));
+    const h = Math.round(Math.min(118, 108 / Math.sqrt(ratio)));
+    const w = Math.round(Math.min(200, h * ratio));
+
+    const x0 = Math.round((360 - w) / 2) - 8;
+    const y0 = 168;
+    const topX = x0;
+    const topY = y0 - h;
+    const rightX = x0 + w;
+    const rightY = y0;
+
+    const askA = ask === "a" || ask === "height";
+    const askB = ask === "b" || ask === "base";
+    const askC = !askA && !askB;
+
+    const labelA = askA ? "x (?)" : fmtSvgLabel(rawA);
+    const labelB = askB ? "x (?)" : fmtSvgLabel(rawB);
+    const labelC = askC ? "x (?)" : fmtSvgLabel(rawC);
+
+    const midCX = (topX + rightX) / 2 + 16;
+    const midCY = (topY + rightY) / 2 - 10;
+
+    return `
+      <svg class="mg-gb-svg" viewBox="0 0 360 220" aria-label="三平方の定理の直角三角形">
+        <rect x="0" y="0" width="360" height="220" rx="12" fill="#0f172a"/>
+        <!-- Subtle grid -->
+        <polygon points="${topX},${topY} ${x0},${y0} ${rightX},${rightY}" fill="rgba(56,189,248,0.16)" stroke="none"/>
+        <!-- Right angle square -->
+        <polyline points="${x0},${y0 - 18} ${x0 + 18},${y0 - 18} ${x0 + 18},${y0}" fill="none" stroke="#38bdf8" stroke-width="2.6"/>
+        <!-- Legs & Hypotenuse -->
+        <line x1="${topX}" y1="${topY}" x2="${x0}" y2="${y0}" stroke="${askA ? "#fbbf24" : "#38bdf8"}" stroke-width="${askA ? 4.2 : 3.2}" stroke-dasharray="${askA ? "7 4" : "0"}"/>
+        <line x1="${x0}" y1="${y0}" x2="${rightX}" y2="${rightY}" stroke="${askB ? "#fbbf24" : "#34d399"}" stroke-width="${askB ? 4.2 : 3.2}" stroke-dasharray="${askB ? "7 4" : "0"}"/>
+        <line x1="${topX}" y1="${topY}" x2="${rightX}" y2="${rightY}" stroke="${askC ? "#fbbf24" : "#e2e8f0"}" stroke-width="${askC ? 4.5 : 3.2}" stroke-dasharray="${askC ? "7 4" : "0"}"/>
+        <!-- Side Labels -->
+        <text x="${x0 - 18}" y="${(topY + y0) / 2 + 5}" text-anchor="end" fill="${askA ? "#fde047" : "#7dd3fc"}" font-size="16" font-weight="900">${escapeHtml(labelA)}</text>
+        <text x="${(x0 + rightX) / 2}" y="${y0 + 22}" text-anchor="middle" fill="${askB ? "#fde047" : "#6ee7b7"}" font-size="16" font-weight="900">${escapeHtml(labelB)}</text>
+        <text x="${midCX.toFixed(1)}" y="${midCY.toFixed(1)}" text-anchor="start" fill="${askC ? "#fde047" : "#f8fafc"}" font-size="17" font-weight="900">${escapeHtml(labelC)}</text>
+        <text x="180" y="208" text-anchor="middle" fill="#94a3b8" font-size="12" font-weight="800">三平方の定理：a² + b² = c²</text>
+      </svg>
+    `;
+  }
+
+  function renderSectorArcSVG(params, prompt) {
+    const nums = extractNumbers(prompt);
+    const pText = String(prompt || "");
+    const rVal = params.radius ?? params.r ?? nums[0] ?? 6;
+    const deg = Number(params.angle ?? params.central ?? params.deg ?? params.central_angle ?? nums[1] ?? 120);
+    const clampedDeg = Math.max(25, Math.min(310, deg || 120));
+    const ask = String(params.ask || "").toLowerCase();
+    let isArea = false;
+    let isAngle = false;
+    if (ask.includes("area")) {
+      isArea = true;
+    } else if (ask.includes("arc")) {
+      isArea = false;
+      isAngle = false;
+    } else if (ask.includes("ang")) {
+      isAngle = true;
+    } else {
+      isArea = pText.includes("面積");
+      isAngle = !isArea && (pText.includes("中心角は") || pText.includes("中心角 x"));
+    }
+
+    const cx = 180;
+    const cy = 112;
+    const r = 70;
+    const startDeg = -90 - clampedDeg / 2 + 360;
+    const endDeg = -90 + clampedDeg / 2 + 360;
+    const pStart = polar(cx, cy, r, startDeg);
+    const sectorPath = svgArcPath(cx, cy, r, startDeg, endDeg);
+    const arcStroke = svgArcStroke(cx, cy, r, startDeg, endDeg);
+    const midRadX = (cx + pStart.x) / 2 - 14;
+    const midRadY = (cy + pStart.y) / 2 + 4;
+
+    return `
+      <svg class="mg-gb-svg" viewBox="0 0 360 220" aria-label="おうぎ形の図">
+        <rect x="0" y="0" width="360" height="220" rx="12" fill="#0f172a"/>
+        <!-- Full circle faint guide -->
+        <circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="#475569" stroke-width="1.8" stroke-dasharray="5 5"/>
+        <!-- Sector fill -->
+        <path d="${sectorPath}" fill="${isArea ? "rgba(251,191,36,0.36)" : "rgba(56,189,248,0.22)"}" stroke="#e2e8f0" stroke-width="2.6" stroke-linejoin="round"/>
+        <!-- Arc highlight -->
+        <path d="${arcStroke}" fill="none" stroke="${!isArea && !isAngle ? "#fbbf24" : "#38bdf8"}" stroke-width="${!isArea && !isAngle ? 5.5 : 3}" stroke-linecap="round"/>
+        <!-- Central angle inner arc -->
+        <path d="${svgArcPath(cx, cy, 22, startDeg, endDeg)}" fill="${isAngle ? "rgba(251,191,36,0.45)" : "rgba(52,211,153,0.38)"}" stroke="${isAngle ? "#fbbf24" : "#34d399"}" stroke-width="2"/>
+        <circle cx="${cx}" cy="${cy}" r="4" fill="#f8fafc"/>
+        <text x="${cx}" y="${cy - 28}" text-anchor="middle" fill="${isAngle ? "#fde047" : "#6ee7b7"}" font-size="14" font-weight="900">${isAngle ? "x°" : deg + "°"}</text>
+        <text x="${midRadX.toFixed(1)}" y="${midRadY.toFixed(1)}" text-anchor="end" fill="#7dd3fc" font-size="14" font-weight="900">r = ${escapeHtml(fmtSvgLabel(rVal))}</text>
+        <text x="${cx}" y="30" text-anchor="middle" fill="#fde047" font-size="13.5" font-weight="900">${isArea ? "面積 = ?" : isAngle ? "中心角 = ?" : "弧の長さ = ?"}</text>
+        <text x="180" y="206" text-anchor="middle" fill="#94a3b8" font-size="12" font-weight="800">おうぎ形は円全体の ${deg} / 360！</text>
+      </svg>
+    `;
+  }
+
+  function renderDiagramSVG(problem) {
+    const dtype = String(problem.diagram_type || "").toLowerCase();
+    const params = problem.diagram_params || {};
+    const prompt = problem.prompt || "";
+    if (dtype === "parallel_angles") return renderParallelAnglesSVG(params, prompt);
+    if (dtype === "triangle_angle") return renderTriangleAngleSVG(params, prompt);
+    if (dtype === "polygon_sum") return renderPolygonSumSVG(params, prompt);
+    if (dtype === "inscribed_angle") return renderInscribedAngleSVG(params, prompt);
+    if (dtype === "pythagoras") return renderPythagorasSVG(params, prompt);
+    if (dtype === "sector_arc") return renderSectorArcSVG(params, prompt);
+    return `
+      <svg class="mg-gb-svg" viewBox="0 0 360 220">
+        <rect x="0" y="0" width="360" height="220" rx="12" fill="#0f172a"/>
+        <polygon points="180,38 92,168 268,168" fill="rgba(56,189,248,0.2)" stroke="#38bdf8" stroke-width="3"/>
+        <text x="180" y="135" text-anchor="middle" fill="#fde047" font-size="16" font-weight="900">${escapeHtml(problem.topic || "図形チャレンジ")}</text>
+      </svg>
+    `;
+  }
+
+  /* ==========================================================================
+   * Adventure Cliff & Glowing Light Bridge Stage SVG (viewBox 0 0 360 220)
+   * ======================================================================== */
+  function renderAdventureSVG(avatar) {
+    const icon = escapeHtml(avatar.icon || "🦊");
+    const color = escapeHtml(avatar.color || "#38bdf8");
+    return `
+      <svg class="mg-gb-svg" viewBox="0 0 360 220" data-el="adventureSvg" aria-label="冒険ブリッジステージ">
+        <defs>
+          <linearGradient id="mgGbSky" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#0f172a"/>
+            <stop offset="55%" stop-color="#1e3a8a"/>
+            <stop offset="100%" stop-color="#0ea5e9" stop-opacity="0.45"/>
+          </linearGradient>
+          <linearGradient id="mgGbBridgeGlow" x1="0" y1="0" x2="1" y2="0">
+            <stop offset="0%" stop-color="#38bdf8"/>
+            <stop offset="50%" stop-color="#fde047"/>
+            <stop offset="100%" stop-color="#34d399"/>
+          </linearGradient>
+        </defs>
+        <!-- Sky & Stars -->
+        <rect x="0" y="0" width="360" height="220" rx="12" fill="url(#mgGbSky)"/>
+        <circle cx="48" cy="34" r="2" fill="#fde68a" opacity="0.8"/>
+        <circle cx="142" cy="24" r="1.6" fill="#bae6fd" opacity="0.8"/>
+        <circle cx="246" cy="38" r="2.2" fill="#fef08a" opacity="0.75"/>
+        <circle cx="315" cy="26" r="1.8" fill="#e0f2fe" opacity="0.8"/>
+        <!-- Distant mountains -->
+        <polygon points="0,185 88,92 175,185" fill="#1e293b" opacity="0.65"/>
+        <polygon points="150,185 245,86 355,185" fill="#1e293b" opacity="0.55"/>
+        <!-- Canyon River -->
+        <rect x="75" y="184" width="210" height="36" fill="#0369a1" opacity="0.85"/>
+        <path d="M 88 198 Q 128 190 168 198 T 248 198 T 284 198" fill="none" stroke="#7dd3fc" stroke-width="2.5" opacity="0.7"/>
+        <!-- Left Cliff -->
+        <polygon points="0,126 92,126 80,220 0,220" fill="#334155" stroke="#64748b" stroke-width="2"/>
+        <rect x="0" y="122" width="92" height="9" rx="4" fill="#10b981"/>
+        <!-- Right Cliff -->
+        <polygon points="268,126 360,126 360,220 280,220" fill="#334155" stroke="#64748b" stroke-width="2"/>
+        <rect x="268" y="122" width="92" height="9" rx="4" fill="#10b981"/>
+        <!-- Goal Flag on Right Cliff -->
+        <g>
+          <line x1="316" y1="122" x2="316" y2="64" stroke="#f8fafc" stroke-width="3.5" stroke-linecap="round"/>
+          <polygon class="mg-gb-flag-wave" points="316,66 348,77 316,89" fill="#f43f5e" stroke="#fecdd3" stroke-width="1.5"/>
+          <text x="316" y="57" text-anchor="middle" fill="#fde047" font-size="11" font-weight="900">GOAL</text>
+        </g>
+        <!-- Blueprint Dashed Bridge (before solve) -->
+        <g data-el="blueprintBridge">
+          <line x1="90" y1="127" x2="270" y2="127" stroke="#7dd3fc" stroke-width="4" stroke-dasharray="8 6" opacity="0.75"/>
+          <circle cx="180" cy="127" r="14" fill="#0f172a" stroke="#fbbf24" stroke-width="2.5"/>
+          <text x="180" y="132" text-anchor="middle" fill="#fde047" font-size="15" font-weight="900">?</text>
+        </g>
+        <!-- Solid Light Bridge (animated on correct!) -->
+        <g data-el="lightBridge" opacity="0">
+          <rect x="90" y="121" width="180" height="12" rx="6" fill="url(#mgGbBridgeGlow)" data-el="bridgeBeam"/>
+          <polyline points="92,133 114,148 136,133 158,148 180,133 202,148 224,133 246,148 268,133" fill="none" stroke="#7dd3fc" stroke-width="2.4" opacity="0.85"/>
+        </g>
+        <!-- Confetti Burst (shown on goal) -->
+        <g data-el="confetti" opacity="0">
+          <circle cx="298" cy="74" r="4" fill="#fde047"/>
+          <circle cx="332" cy="54" r="3.5" fill="#38bdf8"/>
+          <circle cx="282" cy="90" r="3" fill="#f472b6"/>
+          <circle cx="342" cy="96" r="4" fill="#34d399"/>
+          <text x="298" y="48" text-anchor="middle" fill="#fef08a" font-size="14" font-weight="900">✨CLEAR!✨</text>
+        </g>
+        <!-- Hero Avatar Group (moved via JS rAF) -->
+        <g data-el="hero" transform="translate(52, 98)">
+          <circle cx="0" cy="0" r="18" fill="${color}" stroke="#ffffff" stroke-width="2.8"/>
+          <text x="0" y="7" text-anchor="middle" font-size="19">${icon}</text>
+        </g>
+      </svg>
+    `;
+  }
+
+  function mount(container, config, callbacks) {
+    injectStyles();
+
+    const cfg = config || {};
+    const cb = callbacks || {};
+    const gameId = cfg.gameId || "geometry_bridge";
+    const level = Number(cfg.level != null ? cfg.level : 1);
+    const mode = cfg.mode === "endless" ? "endless" : "challenge";
+    const renderMath = typeof cfg.renderMath === "function" ? cfg.renderMath : fallbackRenderMath;
+    const playSfx = createSfxHelper(cfg.sfx);
+    const avatar = cfg.avatar || { id: "default", name: "ピタゴラス探検隊", icon: "🦊", color: "#0ea5e9" };
+
+    const initialProblems = Array.isArray(cfg.problems) ? cfg.problems.slice() : [];
+    const queue = initialProblems.slice();
+
+    const state = {
+      destroyed: false,
+      index: 0,
+      score: 0,
+      combo: 0,
+      maxCombo: 0,
+      correctCount: 0,
+      totalCount: 0,
+      lives: 3,
+      mistakes: [],
+      fetchingMore: false,
+      phase: "playing", // "playing" | "animating" | "feedback" | "ended"
+      currentProblem: null,
+      rafId: null,
+      timeouts: new Set()
+    };
+
+    function addTimeout(fn, ms) {
+      const id = setTimeout(() => {
+        state.timeouts.delete(id);
+        if (!state.destroyed) fn();
+      }, ms);
+      state.timeouts.add(id);
+      return id;
+    }
+
+    function stopAnim() {
+      if (state.rafId != null) {
+        cancelAnimationFrame(state.rafId);
+        state.rafId = null;
+      }
+    }
+
+    function finishGame() {
+      if (state.phase === "ended" || state.destroyed) return;
+      state.phase = "ended";
+      stopAnim();
+      playSfx(["win", "clear", "fanfare", "playClear", "correct"]);
+      const summary = {
+        game_id: gameId,
+        level,
+        mode,
+        score: Math.round(state.score),
+        max_combo: state.maxCombo,
+        correct_count: state.correctCount,
+        total_count: state.totalCount,
+        mistakes: state.mistakes.slice()
+      };
+      if (typeof cb.onFinish === "function") cb.onFinish(summary);
+    }
+
+    function maybeFetchMore() {
+      if (mode !== "endless" || state.fetchingMore || state.destroyed) return;
+      if (queue.length - state.index > 3) return;
+      if (typeof cfg.fetchMoreProblems === "function") {
+        state.fetchingMore = true;
+        Promise.resolve(cfg.fetchMoreProblems())
+          .then((more) => {
+            if (state.destroyed) return;
+            const list = Array.isArray(more) ? more : (more && Array.isArray(more.problems) ? more.problems : []);
+            if (list.length > 0) {
+              list.forEach((p) => queue.push(p));
+            } else if (initialProblems.length > 0) {
+              initialProblems.forEach((p, idx) => {
+                queue.push(Object.assign({}, p, { id: (p.id || "gb") + "_r" + Date.now() + "_" + idx }));
+              });
+            }
+          })
+          .catch(() => {
+            if (state.destroyed) return;
+            initialProblems.forEach((p, idx) => {
+              queue.push(Object.assign({}, p, { id: (p.id || "gb") + "_fb" + Date.now() + "_" + idx }));
+            });
+          })
+          .finally(() => {
+            state.fetchingMore = false;
+          });
+      } else if (initialProblems.length > 0) {
+        initialProblems.forEach((p, idx) => {
+          queue.push(Object.assign({}, p, { id: (p.id || "gb") + "_lp" + Date.now() + "_" + idx }));
+        });
+      }
+    }
+
+    // Build DOM
+    container.innerHTML = "";
+    const root = document.createElement("div");
+    root.className = "mg-gb-root";
+    root.innerHTML = `
+      <div class="mg-gb-hud">
+        <div class="mg-gb-hud-left">
+          <div class="mg-gb-pill" data-el="progress"></div>
+          <div class="mg-gb-prog-wrap" data-el="progWrap"><div class="mg-gb-prog-fill" data-el="progFill"></div></div>
+        </div>
+        <div class="mg-gb-hud-center">
+          <div class="mg-gb-pill mg-gb-pill-score">⭐ <span data-el="score">0</span></div>
+          <div class="mg-gb-pill mg-gb-pill-combo" data-el="comboPill" style="display:none;">⚡ <span data-el="combo">0</span> COMBO</div>
+          <div class="mg-gb-fever-badge">🔥 FEVER ×1.5</div>
+        </div>
+        <div class="mg-gb-hud-right">
+          <button type="button" class="mg-gb-btn mg-gb-btn-hint" data-action="hint">💡 ヒント</button>
+          <button type="button" class="mg-gb-btn mg-gb-btn-finish" data-action="finishEndless" style="display:none;">🏁 結果を見る</button>
+          <button type="button" class="mg-gb-btn mg-gb-btn-exit" data-action="exit">🚪 終了</button>
+        </div>
+      </div>
+
+      <div class="mg-gb-partner">
+        <div class="mg-gb-avatar" data-el="avatar" style="background:${escapeHtml(avatar.color || "#0ea5e9")}">${escapeHtml(avatar.icon || "🦊")}</div>
+        <div class="mg-gb-bubble">
+          <div class="mg-gb-bubble-name">
+            <span>${escapeHtml(avatar.name || "ピタゴラス探検隊")}</span>
+            <span class="mg-gb-topic-tag" data-el="topic">図形ブリッジ</span>
+          </div>
+          <div data-el="speech">図形をよく見て正しい答えを選ぼう！光の橋をかけてゴール旗までジャンプだ！</div>
+        </div>
+      </div>
+
+      <div class="mg-gb-hint-box" data-el="hintBox"></div>
+
+      <div class="mg-gb-stage-grid">
+        <div class="mg-gb-card">
+          <span class="mg-gb-card-label">📐 ずけい設計図</span>
+          <div data-el="diagramWrap"></div>
+        </div>
+        <div class="mg-gb-card">
+          <span class="mg-gb-card-label">🌉 冒険ブリッジ</span>
+          <div data-el="adventureWrap"></div>
+        </div>
+      </div>
+
+      <div class="mg-gb-prompt" data-el="prompt"></div>
+      <div class="mg-gb-choices" data-el="choices"></div>
+      <div class="mg-gb-feedback" data-el="feedback"></div>
+    `;
+    container.appendChild(root);
+
+    const els = {
+      progress: root.querySelector('[data-el="progress"]'),
+      progWrap: root.querySelector('[data-el="progWrap"]'),
+      progFill: root.querySelector('[data-el="progFill"]'),
+      score: root.querySelector('[data-el="score"]'),
+      comboPill: root.querySelector('[data-el="comboPill"]'),
+      combo: root.querySelector('[data-el="combo"]'),
+      avatar: root.querySelector('[data-el="avatar"]'),
+      topic: root.querySelector('[data-el="topic"]'),
+      speech: root.querySelector('[data-el="speech"]'),
+      hintBox: root.querySelector('[data-el="hintBox"]'),
+      diagramWrap: root.querySelector('[data-el="diagramWrap"]'),
+      adventureWrap: root.querySelector('[data-el="adventureWrap"]'),
+      prompt: root.querySelector('[data-el="prompt"]'),
+      choices: root.querySelector('[data-el="choices"]'),
+      feedback: root.querySelector('[data-el="feedback"]'),
+      btnHint: root.querySelector('[data-action="hint"]'),
+      btnFinish: root.querySelector('[data-action="finishEndless"]'),
+      btnExit: root.querySelector('[data-action="exit"]')
+    };
+
+    function say(text, cheer) {
+      els.speech.innerHTML = text;
+      if (cheer) {
+        els.avatar.classList.remove("cheer");
+        void els.avatar.offsetWidth;
+        els.avatar.classList.add("cheer");
+      }
+    }
+
+    function updateHud() {
+      root.classList.toggle("is-fever", state.combo >= 3);
+      els.score.textContent = String(Math.round(state.score));
+      if (state.combo >= 2) {
+        els.comboPill.style.display = "inline-flex";
+        els.combo.textContent = String(state.combo);
+        els.comboPill.classList.remove("bump");
+        void els.comboPill.offsetWidth;
+        els.comboPill.classList.add("bump");
+      } else {
+        els.comboPill.style.display = "none";
+      }
+
+      if (mode === "challenge") {
+        const total = Math.max(1, initialProblems.length);
+        const cur = Math.min(state.index + 1, total);
+        els.progress.innerHTML = `🌉 第 <strong>${cur}</strong> / ${total} 橋`;
+        els.progWrap.style.display = "block";
+        els.progFill.style.width = `${Math.round((state.totalCount / total) * 100)}%`;
+        els.btnFinish.style.display = "none";
+      } else {
+        let heartsHtml = '<span class="mg-gb-hearts">';
+        for (let i = 0; i < 3; i++) {
+          heartsHtml += `<span class="${i < state.lives ? "" : "mg-gb-heart-lost"}">❤️</span>`;
+        }
+        heartsHtml += `</span> <span style="margin-left:4px;">渡破 ${state.correctCount}</span>`;
+        els.progress.innerHTML = heartsHtml;
+        els.progWrap.style.display = "none";
+        els.btnFinish.style.display = state.totalCount > 0 ? "inline-flex" : "none";
+      }
+    }
+
+    function animateBridgeSuccess(onDone) {
+      stopAnim();
+      const svg = els.adventureWrap.querySelector('[data-el="adventureSvg"]');
+      if (!svg) { if (onDone) onDone(); return; }
+      const blueprint = svg.querySelector('[data-el="blueprintBridge"]');
+      const lightBridge = svg.querySelector('[data-el="lightBridge"]');
+      const beam = svg.querySelector('[data-el="bridgeBeam"]');
+      const hero = svg.querySelector('[data-el="hero"]');
+      const confetti = svg.querySelector('[data-el="confetti"]');
+
+      if (blueprint) blueprint.setAttribute("opacity", "0");
+      if (lightBridge) lightBridge.setAttribute("opacity", "1");
+
+      const startTime = performance.now();
+      const bridgeDur = 320;
+      const jumpDur = 680;
+      const totalDur = bridgeDur + jumpDur;
+
+      function step(now) {
+        if (state.destroyed) return;
+        const elapsed = now - startTime;
+
+        if (elapsed <= bridgeDur) {
+          const t = Math.min(1, elapsed / bridgeDur);
+          const ease = 1 - Math.pow(1 - t, 3);
+          if (beam) beam.setAttribute("width", String(Math.round(180 * ease)));
+        } else {
+          if (beam) beam.setAttribute("width", "180");
+          const jt = Math.min(1, (elapsed - bridgeDur) / jumpDur);
+          // Hero jumps from x=52 to x=292 in two joyful hops!
+          const x = 52 + (292 - 52) * jt;
+          const hop = Math.abs(Math.sin(jt * Math.PI * 2)) * 42;
+          const y = 98 - hop;
+          if (hero) hero.setAttribute("transform", `translate(${x.toFixed(1)}, ${y.toFixed(1)})`);
+        }
+
+        if (elapsed < totalDur) {
+          state.rafId = requestAnimationFrame(step);
+        } else {
+          if (hero) hero.setAttribute("transform", "translate(292, 98)");
+          if (confetti) confetti.setAttribute("opacity", "1");
+          state.rafId = null;
+          if (onDone) onDone();
+        }
+      }
+
+      state.rafId = requestAnimationFrame(step);
+    }
+
+    function animateBridgeWobble() {
+      const svg = els.adventureWrap.querySelector('[data-el="adventureSvg"]');
+      if (!svg) return;
+      const blueprint = svg.querySelector('[data-el="blueprintBridge"]');
+      if (blueprint) {
+        blueprint.classList.remove("mg-gb-bridge-wobble");
+        void blueprint.offsetWidth;
+        blueprint.classList.add("mg-gb-bridge-wobble");
+      }
+    }
+
+    function normalizeAns(s) {
+      return String(s == null ? "" : s).replace(/\$/g, "").replace(/\s+/g, "").trim();
+    }
+
+    function getCorrectIndex(p) {
+      const choices = Array.isArray(p.choices) ? p.choices : [];
+      if (typeof p.answer_index === "number" && p.answer_index >= 0 && p.answer_index < choices.length) {
+        return p.answer_index;
+      }
+      const exp = normalizeAns(p.expected);
+      const found = choices.findIndex((c) => normalizeAns(c) === exp);
+      return found >= 0 ? found : 0;
+    }
+
+    function submitChoice(idx) {
+      if (state.phase !== "playing" || !state.currentProblem) return;
+      const p = state.currentProblem;
+      const choices = Array.isArray(p.choices) ? p.choices : [];
+      if (idx < 0 || idx >= choices.length) return;
+
+      const correctIdx = getCorrectIndex(p);
+      const isCorrect = idx === correctIdx;
+
+      const btns = els.choices.querySelectorAll(".mg-gb-choice-btn");
+      btns.forEach((b, i) => {
+        b.disabled = true;
+        if (i === correctIdx) b.classList.add("is-correct");
+        else if (i === idx && !isCorrect) b.classList.add("is-wrong");
+      });
+
+      if (isCorrect) {
+        state.phase = "animating";
+        state.combo += 1;
+        if (state.combo > state.maxCombo) state.maxCombo = state.combo;
+        state.correctCount += 1;
+        state.totalCount += 1;
+        const feverMult = state.combo >= 3 ? 1.5 : 1;
+        const gained = Math.round((100 + (state.combo - 1) * 25) * feverMult);
+        state.score += gained;
+        updateHud();
+
+        if (state.combo === 3) {
+          playSfx(["fever", "playFever", "combo", "correct"]);
+          say("🔥 <strong>FEVER 突入!!</strong> 光の橋がレインボーに輝いた！ぴょーんと渡り切ろう！", true);
+        } else {
+          playSfx(["bridge", "jump", "correct", "playCorrect", "success"]);
+          say(`ガシャン！光の橋が完成したよ！（+${gained}点）ゴール旗へジャンプ！`, true);
+        }
+
+        animateBridgeSuccess(() => {
+          showFeedback(
+            true,
+            `🌉 ナイス渡破！光の橋クリア！（+${gained}点）`,
+            renderMath(p.explanation || `正解は ${p.expected} だよ！`)
+          );
+        });
+      } else {
+        state.combo = 0;
+        state.totalCount += 1;
+        if (mode === "endless") {
+          state.lives = Math.max(0, state.lives - 1);
+        }
+        state.mistakes.push({
+          id: p.id || `gb_${state.index}`,
+          prompt: p.prompt || "",
+          expected: String(p.expected != null ? p.expected : (choices[correctIdx] || "")),
+          user_answer: String(choices[idx] || ""),
+          hint: p.hint || "",
+          explanation: p.explanation || "",
+          topic: p.topic || "図形と計量"
+        });
+        updateHud();
+        playSfx(["wrong", "playWrong", "miss", "error"]);
+        animateBridgeWobble();
+        say("あわわ、橋がグラついちゃった！でも大丈夫、下の解説とヒントを見れば次はバッチリ渡れるよ！", false);
+
+        const expHtml = `
+          <div style="margin-bottom:4px;"><strong>正解：</strong> ${renderMath(p.expected || choices[correctIdx] || "")}</div>
+          <div>${renderMath(p.explanation || "図形の性質（角度や三平方の定理）をゆっくり確認しよう！")}</div>
+        `;
+        showFeedback(false, "💦 おしい！橋の設計図を確認しよう", expHtml);
+      }
+    }
+
+    function showFeedback(isOk, title, bodyHtml) {
+      state.phase = "feedback";
+      const willEnd = (mode === "endless" && state.lives <= 0) ||
+        (mode === "challenge" && state.index + 1 >= initialProblems.length);
+      const btnLabel = willEnd ? "🏆 結果を見る！" : "つぎの谷へ進む ➔";
+      els.feedback.className = "mg-gb-feedback show " + (isOk ? "ok" : "ng");
+      els.feedback.innerHTML = `
+        <div class="mg-gb-fb-title">${title}</div>
+        <div class="mg-gb-fb-body">${bodyHtml}</div>
+        <button type="button" class="mg-gb-next-btn" data-action="next">${btnLabel}</button>
+      `;
+      const nextBtn = els.feedback.querySelector('[data-action="next"]');
+      if (nextBtn) nextBtn.addEventListener("click", advanceNext);
+    }
+
+    function advanceNext() {
+      if (state.phase !== "feedback" || state.destroyed) return;
+      playSfx(["click", "tap", "playClick"]);
+      if (mode === "endless" && state.lives <= 0) {
+        finishGame();
+        return;
+      }
+      if (mode === "challenge" && state.index + 1 >= initialProblems.length) {
+        finishGame();
+        return;
+      }
+      state.index += 1;
+      maybeFetchMore();
+      loadProblem();
+    }
+
+    function loadProblem() {
+      stopAnim();
+      if (state.destroyed) return;
+      if (state.index >= queue.length) {
+        if (mode === "endless" && initialProblems.length > 0) {
+          initialProblems.forEach((p, idx) => {
+            queue.push(Object.assign({}, p, { id: (p.id || "gb") + "_wrap" + Date.now() + "_" + idx }));
+          });
+        } else {
+          finishGame();
+          return;
+        }
+      }
+
+      const p = queue[state.index];
+      state.currentProblem = p;
+      state.phase = "playing";
+      els.feedback.className = "mg-gb-feedback";
+      els.feedback.innerHTML = "";
+      els.hintBox.classList.remove("open");
+      els.hintBox.innerHTML = `<strong>💡 ヒント：</strong> ${renderMath(p.hint || "図のマーク（平行>>・直角・同じ弧）に注目しよう！")}`;
+
+      els.topic.textContent = p.topic || "図形ブリッジ";
+      els.prompt.innerHTML = renderMath(p.prompt || "図の x を求めよう！");
+      els.diagramWrap.innerHTML = renderDiagramSVG(p);
+      els.adventureWrap.innerHTML = renderAdventureSVG(avatar);
+
+      const choices = Array.isArray(p.choices) ? p.choices : [];
+      els.choices.innerHTML = choices.map((ch, idx) => `
+        <button type="button" class="mg-gb-choice-btn" data-choice-idx="${idx}">
+          <span class="mg-gb-keycap">${idx + 1}</span>
+          <span>${renderMath(ch)}</span>
+        </button>
+      `).join("");
+
+      els.choices.querySelectorAll(".mg-gb-choice-btn").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          submitChoice(Number(btn.getAttribute("data-choice-idx")));
+        });
+      });
+
+      say("図形のヒントをよく見て4択から答えを選ぼう！キーボード [1]〜[4] でも選べるよ！", false);
+      updateHud();
+    }
+
+    els.btnHint.addEventListener("click", () => {
+      playSfx(["click", "tap", "playClick"]);
+      els.hintBox.classList.toggle("open");
+      if (els.hintBox.classList.contains("open")) {
+        say("ヒントを開いたよ！図形の性質を思い出してみよう！", false);
+      }
+    });
+
+    els.btnFinish.addEventListener("click", () => finishGame());
+
+    els.btnExit.addEventListener("click", () => {
+      playSfx(["click", "tap"]);
+      destroy();
+      if (typeof cb.onExit === "function") cb.onExit();
+    });
+
+    function onKeyDown(e) {
+      if (state.destroyed) return;
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      const tag = e.target && e.target.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+
+      if (state.phase === "feedback") {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          advanceNext();
+        }
+        return;
+      }
+
+      if (state.phase === "playing" && ["1", "2", "3", "4"].includes(e.key)) {
+        e.preventDefault();
+        submitChoice(Number(e.key) - 1);
+      }
+    }
+
+    window.addEventListener("keydown", onKeyDown);
+
+    function destroy() {
+      if (state.destroyed) return;
+      state.destroyed = true;
+      stopAnim();
+      state.timeouts.forEach((id) => clearTimeout(id));
+      state.timeouts.clear();
+      window.removeEventListener("keydown", onKeyDown);
+      container.innerHTML = "";
+    }
+
+    if (queue.length === 0) {
+      els.prompt.textContent = "問題データが見つかりませんでした。";
+      updateHud();
+    } else {
+      loadProblem();
+    }
+
+    return { destroy };
+  }
+
+  window.MathGameGeometryBridge = { mount };
+})();
+
+</script>

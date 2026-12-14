@@ -1,0 +1,268 @@
+<script>
+/**
+ * sound_fx.js
+ * Zero-dependency Web Audio API retro & pop SFX synthesizer.
+ * Exposes window.ArcadeSFX with isMuted(), setMuted(bool), play(name).
+ */
+(function (global) {
+  "use strict";
+
+  const STORAGE_KEY = "jma2_sfx_muted";
+  let ctx = null;
+  let muted = false;
+
+  try {
+    muted = global.localStorage && global.localStorage.getItem(STORAGE_KEY) === "1";
+  } catch (_err) {
+    muted = false;
+  }
+
+  function getContext() {
+    if (muted) return null;
+    if (!ctx) {
+      const AudioCtx = global.AudioContext || global.webkitAudioContext;
+      if (!AudioCtx) return null;
+      try {
+        ctx = new AudioCtx();
+      } catch (_err) {
+        return null;
+      }
+    }
+    if (ctx && ctx.state === "suspended") {
+      try {
+        ctx.resume();
+      } catch (_err) {
+        // Ignore resume errors before user gesture
+      }
+    }
+    return ctx;
+  }
+
+  function unlockAudio() {
+    if (muted) return;
+    const ac = getContext();
+    if (ac && ac.state === "suspended") {
+      ac.resume().catch(function () {});
+    }
+  }
+
+  if (typeof document !== "undefined") {
+    const unlockEvents = ["pointerdown", "click", "keydown", "touchstart"];
+    const onFirstGesture = function () {
+      unlockAudio();
+      unlockEvents.forEach(function (ev) {
+        document.removeEventListener(ev, onFirstGesture, true);
+      });
+    };
+    unlockEvents.forEach(function (ev) {
+      document.addEventListener(ev, onFirstGesture, { capture: true, passive: true });
+    });
+  }
+
+  function scheduleTone(ac, opts) {
+    const now = ac.currentTime + (opts.delay || 0);
+    const dur = opts.duration || 0.12;
+    const osc = ac.createOscillator();
+    const gain = ac.createGain();
+
+    osc.type = opts.type || "triangle";
+    osc.frequency.setValueAtTime(opts.freq || 440, now);
+    if (opts.freqEnd && opts.freqEnd !== opts.freq) {
+      if (opts.exp) {
+        osc.frequency.exponentialRampToValueAtTime(Math.max(20, opts.freqEnd), now + dur);
+      } else {
+        osc.frequency.linearRampToValueAtTime(opts.freqEnd, now + dur);
+      }
+    }
+
+    const peak = opts.gain != null ? opts.gain : 0.16;
+    const attack = opts.attack != null ? opts.attack : 0.008;
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.linearRampToValueAtTime(peak, now + attack);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+
+    if (opts.filterFreq) {
+      const filter = ac.createBiquadFilter();
+      filter.type = "lowpass";
+      filter.frequency.setValueAtTime(opts.filterFreq, now);
+      osc.connect(filter);
+      filter.connect(gain);
+    } else {
+      osc.connect(gain);
+    }
+
+    gain.connect(ac.destination);
+    osc.start(now);
+    osc.stop(now + dur + 0.02);
+  }
+
+  function scheduleNoise(ac, opts) {
+    const now = ac.currentTime + (opts.delay || 0);
+    const dur = opts.duration || 0.1;
+    const bufferSize = Math.max(1, Math.floor(ac.sampleRate * dur));
+    const buffer = ac.createBuffer(1, bufferSize, ac.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < bufferSize; i++) {
+      data[i] = Math.random() * 2 - 1;
+    }
+
+    const src = ac.createBufferSource();
+    src.buffer = buffer;
+
+    const filter = ac.createBiquadFilter();
+    filter.type = opts.filterType || "bandpass";
+    filter.frequency.setValueAtTime(opts.filterFreq || 800, now);
+
+    const gain = ac.createGain();
+    const peak = opts.gain != null ? opts.gain : 0.12;
+    gain.gain.setValueAtTime(peak, now);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+
+    src.connect(filter);
+    filter.connect(gain);
+    gain.connect(ac.destination);
+
+    src.start(now);
+    src.stop(now + dur + 0.01);
+  }
+
+  const SOUNDS = {
+    click: function (ac) {
+      scheduleTone(ac, { type: "sine", freq: 660, freqEnd: 880, duration: 0.048, gain: 0.11, exp: true });
+    },
+
+    move: function (ac) {
+      scheduleTone(ac, { type: "triangle", freq: 370, freqEnd: 460, duration: 0.065, gain: 0.11, exp: true });
+    },
+
+    correct: function (ac) {
+      scheduleTone(ac, { type: "triangle", freq: 523.25, duration: 0.11, delay: 0, gain: 0.16 });
+      scheduleTone(ac, { type: "triangle", freq: 659.25, duration: 0.11, delay: 0.07, gain: 0.16 });
+      scheduleTone(ac, { type: "sine", freq: 783.99, duration: 0.22, delay: 0.14, gain: 0.18 });
+    },
+
+    wrong: function (ac) {
+      // Gentle, non-harsh low buzzer for struggling learners
+      scheduleTone(ac, { type: "sawtooth", freq: 230, freqEnd: 185, duration: 0.16, delay: 0, gain: 0.085, filterFreq: 680 });
+      scheduleTone(ac, { type: "sawtooth", freq: 180, freqEnd: 145, duration: 0.22, delay: 0.12, gain: 0.08, filterFreq: 560 });
+    },
+
+    combo: function (ac) {
+      const notes = [587.33, 739.99, 880.0, 1174.66];
+      notes.forEach(function (f, idx) {
+        scheduleTone(ac, {
+          type: idx === notes.length - 1 ? "sine" : "triangle",
+          freq: f,
+          duration: idx === notes.length - 1 ? 0.24 : 0.09,
+          delay: idx * 0.055,
+          gain: 0.14,
+        });
+      });
+    },
+
+    fever: function (ac) {
+      const notes = [523.25, 659.25, 783.99, 987.77, 1046.5];
+      notes.forEach(function (f, idx) {
+        scheduleTone(ac, {
+          type: "triangle",
+          freq: f,
+          duration: idx === notes.length - 1 ? 0.34 : 0.11,
+          delay: idx * 0.065,
+          gain: 0.15,
+        });
+      });
+      scheduleTone(ac, { type: "sine", freq: 523.25, duration: 0.34, delay: 0.26, gain: 0.11 });
+      scheduleTone(ac, { type: "sine", freq: 783.99, duration: 0.34, delay: 0.26, gain: 0.11 });
+    },
+
+    laser: function (ac) {
+      scheduleTone(ac, { type: "sawtooth", freq: 1220, freqEnd: 230, duration: 0.18, gain: 0.1, filterFreq: 1800, exp: true });
+      scheduleTone(ac, { type: "sine", freq: 880, freqEnd: 190, duration: 0.16, gain: 0.09, exp: true });
+    },
+
+    hit: function (ac) {
+      scheduleTone(ac, { type: "square", freq: 180, freqEnd: 52, duration: 0.14, gain: 0.12, filterFreq: 520, exp: true });
+      scheduleNoise(ac, { duration: 0.09, gain: 0.11, filterType: "lowpass", filterFreq: 950 });
+    },
+
+    gacha: function (ac) {
+      // Capsule spin ticks + bright reveal chord
+      const ticks = [392, 440, 494, 523.25, 587.33, 659.25];
+      ticks.forEach(function (f, idx) {
+        scheduleTone(ac, { type: "triangle", freq: f, duration: 0.07, delay: idx * 0.06, gain: 0.12 });
+      });
+      const revealAt = 0.4;
+      [523.25, 659.25, 783.99, 1046.5].forEach(function (f) {
+        scheduleTone(ac, { type: "sine", freq: f, duration: 0.42, delay: revealAt, gain: 0.11 });
+      });
+    },
+
+    rank_s: function (ac) {
+      const melody = [
+        { f: 523.25, d: 0.0, len: 0.11 },
+        { f: 659.25, d: 0.1, len: 0.11 },
+        { f: 783.99, d: 0.2, len: 0.11 },
+        { f: 1046.5, d: 0.32, len: 0.18 },
+        { f: 880.0, d: 0.48, len: 0.12 },
+        { f: 1046.5, d: 0.6, len: 0.45 },
+      ];
+      melody.forEach(function (n) {
+        scheduleTone(ac, { type: "triangle", freq: n.f, duration: n.len, delay: n.d, gain: 0.16 });
+      });
+      scheduleTone(ac, { type: "sine", freq: 523.25, duration: 0.45, delay: 0.6, gain: 0.11 });
+      scheduleTone(ac, { type: "sine", freq: 659.25, duration: 0.45, delay: 0.6, gain: 0.11 });
+    },
+
+    clear: function (ac) {
+      const notes = [
+        { f: 392.0, d: 0.0, len: 0.1 },
+        { f: 523.25, d: 0.09, len: 0.1 },
+        { f: 659.25, d: 0.18, len: 0.1 },
+        { f: 783.99, d: 0.28, len: 0.16 },
+        { f: 659.25, d: 0.44, len: 0.1 },
+        { f: 1046.5, d: 0.54, len: 0.36 },
+      ];
+      notes.forEach(function (n) {
+        scheduleTone(ac, { type: "triangle", freq: n.f, duration: n.len, delay: n.d, gain: 0.15 });
+      });
+    },
+  };
+
+  function isMuted() {
+    return muted;
+  }
+
+  function setMuted(nextMuted) {
+    muted = Boolean(nextMuted);
+    try {
+      if (global.localStorage) {
+        global.localStorage.setItem(STORAGE_KEY, muted ? "1" : "0");
+      }
+    } catch (_err) {
+      // Ignore storage errors
+    }
+    return muted;
+  }
+
+  function play(name) {
+    if (muted) return;
+    const fn = SOUNDS[name];
+    if (!fn) return;
+    const ac = getContext();
+    if (!ac) return;
+    try {
+      fn(ac);
+    } catch (_err) {
+      // Silently ignore audio scheduling issues
+    }
+  }
+
+  global.ArcadeSFX = {
+    isMuted: isMuted,
+    setMuted: setMuted,
+    play: play,
+    unlock: unlockAudio,
+  };
+})(window);
+
+</script>

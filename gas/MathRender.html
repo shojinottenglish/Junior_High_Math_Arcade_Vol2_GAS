@@ -1,0 +1,488 @@
+<script>
+/**
+ * math_render.js
+ * Offline LaTeX-like math renderer for Junior High Math Arcade Vol.2.
+ * Zero external dependencies. Exposes window.MathRender.
+ */
+(function (global) {
+  "use strict";
+
+  const SYMBOL_MAP = {
+    times: { ch: "×", cls: "m-op" },
+    div: { ch: "÷", cls: "m-op" },
+    cdot: { ch: "·", cls: "m-op" },
+    pm: { ch: "±", cls: "m-op" },
+    mp: { ch: "∓", cls: "m-op" },
+    pi: { ch: "π", cls: "" },
+    le: { ch: "≤", cls: "m-rel" },
+    leq: { ch: "≤", cls: "m-rel" },
+    ge: { ch: "≥", cls: "m-rel" },
+    geq: { ch: "≥", cls: "m-rel" },
+    leqq: { ch: "≦", cls: "m-rel" },
+    geqq: { ch: "≧", cls: "m-rel" },
+    neq: { ch: "≠", cls: "m-rel" },
+    ne: { ch: "≠", cls: "m-rel" },
+    equiv: { ch: "≡", cls: "m-rel" },
+    sim: { ch: "∽", cls: "m-rel" },
+    approx: { ch: "≒", cls: "m-rel" },
+    fallingdotseq: { ch: "≒", cls: "m-rel" },
+    angle: { ch: "∠", cls: "" },
+    triangle: { ch: "△", cls: "" },
+    perp: { ch: "⊥", cls: "m-rel" },
+    parallel: { ch: "∥", cls: "m-rel" },
+    circ: { ch: "°", cls: "" },
+    degree: { ch: "°", cls: "" },
+    therefore: { ch: "∴", cls: "m-rel" },
+    because: { ch: "∵", cls: "m-rel" },
+    cdots: { ch: "⋯", cls: "m-op" },
+    dots: { ch: "…", cls: "" },
+    ldots: { ch: "…", cls: "" },
+    to: { ch: "→", cls: "m-rel" },
+    rightarrow: { ch: "→", cls: "m-rel" },
+    leftarrow: { ch: "←", cls: "m-rel" },
+    leftrightarrow: { ch: "↔", cls: "m-rel" },
+    Rightarrow: { ch: "⇒", cls: "m-rel" },
+    infty: { ch: "∞", cls: "" },
+    alpha: { ch: "α", cls: "m-var" },
+    beta: { ch: "β", cls: "m-var" },
+    gamma: { ch: "γ", cls: "m-var" },
+    theta: { ch: "θ", cls: "m-var" },
+    quad: { ch: "\u2001", cls: "" },
+    qquad: { ch: "\u2001\u2001", cls: "" },
+  };
+
+  function escapeHtml(str) {
+    if (str === null || str === undefined) return "";
+    return String(str)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+  }
+
+  function skipSpaces(src, i) {
+    while (i < src.length && (src[i] === " " || src[i] === "\t" || src[i] === "\n")) {
+      i++;
+    }
+    return i;
+  }
+
+  function readCommandName(src, i) {
+    if (i >= src.length) return { name: "", next: i };
+    if (!/[a-zA-Z]/.test(src[i])) {
+      return { name: src[i], next: i + 1 };
+    }
+    let p = i;
+    while (p < src.length && /[a-zA-Z]/.test(src[p])) {
+      p++;
+    }
+    return { name: src.slice(i, p), next: p };
+  }
+
+  function readBalancedBraces(src, i) {
+    i = skipSpaces(src, i);
+    if (i >= src.length || src[i] !== "{") {
+      if (i < src.length) {
+        if (src[i] === "\\") {
+          const cmd = readCommandName(src, i + 1);
+          return { content: "\\" + cmd.name, next: cmd.next };
+        }
+        return { content: src[i], next: i + 1 };
+      }
+      return { content: "", next: i };
+    }
+    let depth = 0;
+    const start = i + 1;
+    let p = i;
+    while (p < src.length) {
+      if (src[p] === "\\" && p + 1 < src.length) {
+        p += 2;
+        continue;
+      }
+      if (src[p] === "{") depth++;
+      else if (src[p] === "}") {
+        depth--;
+        if (depth === 0) {
+          return { content: src.slice(start, p), next: p + 1 };
+        }
+      }
+      p++;
+    }
+    return { content: src.slice(start), next: src.length };
+  }
+
+  function renderCasesBody(raw) {
+    const rows = raw
+      .split(/\\\\/)
+      .map((r) => r.trim())
+      .filter((r) => r.length > 0);
+    const rowsHtml = rows
+      .map((r) => `<span class="m-cases-row">${renderMath(r)}</span>`)
+      .join("");
+    return `<span class="m-cases"><span class="m-cases-brace" aria-hidden="true"></span><span class="m-cases-rows">${rowsHtml}</span></span>`;
+  }
+
+  function renderMath(tex) {
+    if (tex === null || tex === undefined || tex === "") return "";
+    const src = String(tex).trim();
+    let i = 0;
+    let out = "";
+    let prevTokenType = "start";
+
+    while (i < src.length) {
+      const ch = src[i];
+
+      if (ch === " " || ch === "\t" || ch === "\n") {
+        i++;
+        continue;
+      }
+
+      if (ch === "{") {
+        const grp = readBalancedBraces(src, i);
+        out += renderMath(grp.content);
+        i = grp.next;
+        prevTokenType = "atom";
+        continue;
+      }
+      if (ch === "}") {
+        i++;
+        continue;
+      }
+
+      if (ch === "^") {
+        const grp = readBalancedBraces(src, i + 1);
+        const trimmed = grp.content.trim();
+        if (trimmed === "\\circ" || trimmed === "°") {
+          out += "°";
+        } else {
+          out += `<sup class="m-sup">${renderMath(grp.content)}</sup>`;
+        }
+        i = grp.next;
+        prevTokenType = "atom";
+        continue;
+      }
+
+      if (ch === "_") {
+        const grp = readBalancedBraces(src, i + 1);
+        out += `<sub class="m-sub">${renderMath(grp.content)}</sub>`;
+        i = grp.next;
+        prevTokenType = "atom";
+        continue;
+      }
+
+      if (ch === "\\") {
+        const cmd = readCommandName(src, i + 1);
+        const name = cmd.name;
+        i = cmd.next;
+
+        if (name === "frac" || name === "dfrac" || name === "tfrac") {
+          const num = readBalancedBraces(src, i);
+          const den = readBalancedBraces(src, num.next);
+          i = den.next;
+          out += `<span class="m-frac"><span class="m-frac-num">${renderMath(num.content)}</span><span class="m-frac-den">${renderMath(den.content)}</span></span>`;
+          prevTokenType = "atom";
+          continue;
+        }
+
+        if (name === "sqrt") {
+          let idxHtml = "";
+          const p = skipSpaces(src, i);
+          if (p < src.length && src[p] === "[") {
+            const closeIdx = src.indexOf("]", p + 1);
+            if (closeIdx !== -1) {
+              idxHtml = `<sup class="m-sup">${renderMath(src.slice(p + 1, closeIdx))}</sup>`;
+              i = closeIdx + 1;
+            }
+          }
+          const body = readBalancedBraces(src, i);
+          i = body.next;
+          out += `${idxHtml}<span class="m-sqrt"><span class="m-sqrt-rad" aria-hidden="true">√</span><span class="m-sqrt-body">${renderMath(body.content)}</span></span>`;
+          prevTokenType = "atom";
+          continue;
+        }
+
+        if (name === "cases") {
+          const body = readBalancedBraces(src, i);
+          i = body.next;
+          out += renderCasesBody(body.content);
+          prevTokenType = "atom";
+          continue;
+        }
+
+        if (name === "begin") {
+          const env = readBalancedBraces(src, i);
+          i = env.next;
+          if (env.content.trim() === "cases") {
+            const endTag = "\\end{cases}";
+            const endPos = src.indexOf(endTag, i);
+            if (endPos !== -1) {
+              out += renderCasesBody(src.slice(i, endPos));
+              i = endPos + endTag.length;
+              prevTokenType = "atom";
+              continue;
+            }
+          }
+          continue;
+        }
+
+        if (name === "text" || name === "mathrm" || name === "mbox") {
+          const body = readBalancedBraces(src, i);
+          i = body.next;
+          out += `<span class="m-text">${escapeHtml(body.content)}</span>`;
+          prevTokenType = "atom";
+          continue;
+        }
+
+        if (name === "overline" || name === "bar") {
+          const body = readBalancedBraces(src, i);
+          i = body.next;
+          out += `<span class="m-over">${renderMath(body.content)}</span>`;
+          prevTokenType = "atom";
+          continue;
+        }
+
+        if (name === "left" || name === "right") {
+          const p = skipSpaces(src, i);
+          if (p < src.length) {
+            if (src[p] === ".") {
+              i = p + 1;
+            } else if (src[p] === "\\") {
+              const d = readCommandName(src, p + 1);
+              if (d.name === "{" || d.name === "}") out += d.name;
+              else if (d.name === "|") out += "|";
+              i = d.next;
+            } else {
+              out += escapeHtml(src[p]);
+              i = p + 1;
+            }
+          }
+          prevTokenType = name === "left" ? "open" : "atom";
+          continue;
+        }
+
+        if (name === "," || name === ";" || name === ":" || name === " ") {
+          out += "&#8201;";
+          continue;
+        }
+
+        if (name === "{" || name === "}" || name === "%" || name === "$") {
+          out += escapeHtml(name);
+          prevTokenType = "atom";
+          continue;
+        }
+
+        if (name === "\\") {
+          out += "<br>";
+          prevTokenType = "start";
+          continue;
+        }
+
+        if (Object.prototype.hasOwnProperty.call(SYMBOL_MAP, name)) {
+          const sym = SYMBOL_MAP[name];
+          if (sym.cls) {
+            out += `<span class="${sym.cls}">${sym.ch}</span>`;
+            prevTokenType = sym.cls === "m-rel" ? "rel" : "op";
+          } else {
+            out += sym.ch;
+            prevTokenType = "atom";
+          }
+          continue;
+        }
+
+        out += escapeHtml(name);
+        prevTokenType = "atom";
+        continue;
+      }
+
+      if (ch === "=" || ch === "<" || ch === ">") {
+        const nextCh = src[i + 1];
+        if ((ch === "<" || ch === ">") && nextCh === "=") {
+          out += `<span class="m-rel">${ch === "<" ? "≤" : "≥"}</span>`;
+          i += 2;
+        } else {
+          out += `<span class="m-rel">${escapeHtml(ch)}</span>`;
+          i++;
+        }
+        prevTokenType = "rel";
+        continue;
+      }
+
+      if (ch === "+" || ch === "-") {
+        const display = ch === "-" ? "−" : "+";
+        const isUnary =
+          prevTokenType === "start" ||
+          prevTokenType === "rel" ||
+          prevTokenType === "op" ||
+          prevTokenType === "open";
+        if (isUnary) {
+          out += display;
+        } else {
+          out += `<span class="m-op">${display}</span>`;
+        }
+        i++;
+        prevTokenType = "op";
+        continue;
+      }
+
+      if (ch === ":") {
+        out += `<span class="m-rel">:</span>`;
+        i++;
+        prevTokenType = "rel";
+        continue;
+      }
+
+      if (ch === ",") {
+        out += ",&#8201;";
+        i++;
+        prevTokenType = "open";
+        continue;
+      }
+
+      if (ch === "(" || ch === "[" || ch === "|") {
+        out += escapeHtml(ch);
+        i++;
+        prevTokenType = "open";
+        continue;
+      }
+
+      if (ch === ")" || ch === "]") {
+        out += escapeHtml(ch);
+        i++;
+        prevTokenType = "atom";
+        continue;
+      }
+
+      if (/[a-zA-Z]/.test(ch)) {
+        out += `<span class="m-var">${ch}</span>`;
+        i++;
+        prevTokenType = "atom";
+        continue;
+      }
+
+      out += escapeHtml(ch);
+      i++;
+      prevTokenType = "atom";
+    }
+
+    return out;
+  }
+
+  function renderInlineMath(tex) {
+    return `<span class="math-inline">${renderMath(tex)}</span>`;
+  }
+
+  function renderText(str) {
+    if (str === null || str === undefined) return "";
+    const input = String(str);
+    const placeholders = [];
+
+    // 1. Display math $$...$$
+    let text = input.replace(/\$\$([\s\S]+?)\$\$/g, function (_, expr) {
+      const idx = placeholders.length;
+      placeholders.push(`<span class="math-display">${renderMath(expr)}</span>`);
+      return `\uE000M${idx}\uE001`;
+    });
+
+    // 2. Inline math $...$
+    text = text.replace(/(^|[^\\])\$([^$\n]+?)\$/g, function (_, prefix, expr) {
+      const idx = placeholders.length;
+      placeholders.push(`<span class="math-inline">${renderMath(expr)}</span>`);
+      return `${prefix}\uE000M${idx}\uE001`;
+    });
+
+    // Unescape literal \$
+    text = text.replace(/\\\$/g, "$");
+
+    // 3. Escape HTML safely
+    text = escapeHtml(text);
+
+    // 4. Support **bold**
+    text = text.replace(/\*\*([^*]+?)\*\*/g, "<strong>$1</strong>");
+
+    // 5. Support line breaks
+    text = text.replace(/\r\n|\r|\n/g, "<br>");
+
+    // 6. Restore rendered math tokens
+    text = text.replace(/\uE000M(\d+)\uE001/g, function (_, idx) {
+      return placeholders[Number(idx)] || "";
+    });
+
+    return text;
+  }
+
+  function renderKeypad(targetInput) {
+    const wrap = document.createElement("div");
+    wrap.className = "math-keypad";
+    wrap.setAttribute("role", "group");
+    wrap.setAttribute("aria-label", "数学入力パレット");
+
+    const grid = document.createElement("div");
+    grid.className = "math-keypad-grid";
+
+    const keys = [
+      { label: "−", value: "-" },
+      { label: "＋", value: "+" },
+      { label: "/", value: "/" },
+      { label: "√", value: "√" },
+      { label: "π", value: "π" },
+      { label: "^2", value: "^2" },
+      { label: "±", value: "±" },
+      { label: "x", value: "x" },
+      { label: "y", value: "y" },
+      { label: "削除", action: "backspace" },
+      { label: "クリア", action: "clear" },
+    ];
+
+    keys.forEach(function (k) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = k.action ? "mk-key mk-key-action" : "mk-key";
+      btn.textContent = k.label;
+      btn.addEventListener("mousedown", function (e) {
+        e.preventDefault();
+      });
+      btn.addEventListener("click", function () {
+        if (!targetInput || targetInput.disabled) return;
+        const val = targetInput.value;
+        const start = typeof targetInput.selectionStart === "number" ? targetInput.selectionStart : val.length;
+        const end = typeof targetInput.selectionEnd === "number" ? targetInput.selectionEnd : val.length;
+
+        if (k.action === "clear") {
+          targetInput.value = "";
+          targetInput.setSelectionRange(0, 0);
+        } else if (k.action === "backspace") {
+          if (start !== end) {
+            targetInput.value = val.slice(0, start) + val.slice(end);
+            targetInput.setSelectionRange(start, start);
+          } else if (start > 0) {
+            targetInput.value = val.slice(0, start - 1) + val.slice(end);
+            targetInput.setSelectionRange(start - 1, start - 1);
+          }
+        } else {
+          const ins = k.value;
+          targetInput.value = val.slice(0, start) + ins + val.slice(end);
+          const nextPos = start + ins.length;
+          targetInput.setSelectionRange(nextPos, nextPos);
+        }
+
+        targetInput.focus();
+        targetInput.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      grid.appendChild(btn);
+    });
+
+    wrap.appendChild(grid);
+    return wrap;
+  }
+
+  global.MathRender = {
+    escapeHtml: escapeHtml,
+    renderMath: renderMath,
+    renderInlineMath: renderInlineMath,
+    renderText: renderText,
+    renderKeypad: renderKeypad,
+  };
+})(window);
+
+</script>

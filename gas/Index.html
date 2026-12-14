@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="ja" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>中学数学アーケード Vol.2 — 遊んでわかる！6大数学ゲーム</title>
+  <?!= include('Styles') ?>
+</head>
+<body>
+  <header class="arcade-header">
+    <div class="header-inner">
+      <button type="button" class="brand-btn" id="btn-brand-home" title="ゲームロビーへ戻る">
+        <span class="brand-icon" aria-hidden="true">🎮</span>
+        <span class="brand-text">
+          <span class="brand-title">中学数学アーケード Vol.2</span>
+          <span class="brand-sub">遊んでわかる！6大数学ゲーム＆キャラ図鑑</span>
+        </span>
+      </button>
+
+      <nav class="main-nav" aria-label="メインナビゲーション">
+        <button type="button" class="nav-btn active" data-view="lobby" id="nav-lobby">
+          <span aria-hidden="true">🕹️</span>
+          <span>ゲームロビー</span>
+        </button>
+        <button type="button" class="nav-btn" data-view="gacha" id="nav-gacha">
+          <span aria-hidden="true">🎰</span>
+          <span>キャラガチャ図鑑</span>
+        </button>
+        <button type="button" class="nav-btn" data-view="revenge" id="nav-revenge">
+          <span aria-hidden="true">🔥</span>
+          <span>リベンジ道場</span>
+          <span class="nav-badge" id="nav-revenge-count" hidden>0</span>
+        </button>
+        <button type="button" class="nav-btn" data-view="leaderboard" id="nav-leaderboard">
+          <span aria-hidden="true">🏆</span>
+          <span>クラスランキング</span>
+        </button>
+      </nav>
+
+      <div class="header-tools">
+        <div class="status-pill coin-pill" title="獲得コイン残高（ガチャに使えます）">
+          <span aria-hidden="true">🪙</span>
+          <strong id="hud-coins">0</strong>
+        </div>
+
+        <button type="button" class="status-pill avatar-pill" id="btn-hud-avatar" title="相棒アバター・レベル（クリックで図鑑へ）">
+          <span class="hud-avatar-icon" id="hud-avatar-icon">🫧</span>
+          <span class="hud-level-text" id="hud-level-text">Lv.1</span>
+        </button>
+
+        <button type="button" class="tool-btn" id="btn-sound-toggle" title="効果音 ON / OFF">
+          <span id="sound-toggle-icon" aria-hidden="true">🔊</span>
+          <span class="tool-label" id="sound-toggle-label">音ON</span>
+        </button>
+
+        <button type="button" class="tool-btn" id="btn-theme-toggle" title="表示テーマ切替（教室ライト / 投影ダーク）">
+          <span id="theme-toggle-icon" aria-hidden="true">☀️</span>
+          <span class="tool-label" id="theme-toggle-label">教室ライト</span>
+        </button>
+
+        <button type="button" class="gas-cloud-badge" id="gas-cloud-badge" title="Googleスプレッドシートとクラス成績・ランキングを自動連携します（クリックでクラスランキングへ）">
+          <span aria-hidden="true">☁️</span>
+          <span id="gas-cloud-badge-label">クラススプレッドシート連携</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="app-main" id="app-main" tabindex="-1">
+    <div class="loading-shell" id="initial-loading">
+      <div class="loading-spinner" aria-hidden="true"></div>
+      <p>中学数学アーケード Vol.2 を起動しています...</p>
+    </div>
+  </main>
+
+  <!-- 30秒直感ミニ講義モーダル -->
+  <div class="modal-backdrop" id="mini-lesson-modal" hidden>
+    <div class="modal-dialog modal-lesson" role="dialog" aria-modal="true" aria-labelledby="mini-lesson-title">
+      <div class="modal-header">
+        <div class="modal-title-group">
+          <span class="modal-game-icon" id="mini-lesson-icon">📖</span>
+          <div>
+            <span class="lesson-level-tag" id="mini-lesson-level">Lv.1 中1基礎</span>
+            <h2 id="mini-lesson-title">30秒ミニ講義</h2>
+          </div>
+        </div>
+        <button type="button" class="modal-close-btn" id="btn-close-lesson" aria-label="閉じる">✕</button>
+      </div>
+      <div class="modal-body" id="mini-lesson-body"></div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" id="btn-cancel-lesson">もどる</button>
+        <button type="button" class="btn btn-cta btn-lg" id="btn-start-from-lesson">🚀 ゲームスタート！</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Notification -->
+  <div class="toast-container" id="toast-container" aria-live="polite"></div>
+
+  <!-- GAS Core Engine & Cloud Bridge -->
+  <?!= include('ArcadeEngine') ?>
+  <?!= include('GasBridge') ?>
+
+  <!-- Shared Rendering & Web Audio Modules -->
+  <?!= include('MathRender') ?>
+  <?!= include('SoundFX') ?>
+
+  <!-- 6 Playable Math Game Modules -->
+  <?!= include('GameElevator') ?>
+  <?!= include('GameBalance') ?>
+  <?!= include('GameGraphShooter') ?>
+  <?!= include('GameAlgebraDrop') ?>
+  <?!= include('GameGeometryBridge') ?>
+  <?!= include('GameBossRPG') ?>
+
+  <!-- Main Arcade Application Shell -->
+  <?!= include('App') ?>
+</body>
+</html>

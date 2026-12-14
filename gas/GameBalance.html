@@ -1,0 +1,1859 @@
+<script>
+/* ============================================================================
+ * Game 2: バランス天秤マジック (Balance Scale Magic)
+ * Global: window.MathGameBalance
+ * Contract: mount(container, config, callbacks) => { destroy() }
+ * ============================================================================ */
+(function () {
+  'use strict';
+
+  const STYLE_ID = 'jma2-balance-style';
+
+  function injectStyles() {
+    if (document.getElementById(STYLE_ID)) return;
+    const style = document.createElement('style');
+    style.id = STYLE_ID;
+    style.textContent = `
+      .jma2-bal-root {
+        --bl-text: #f8fafc;
+        --bl-muted: #94a3b8;
+        --bl-card: rgba(30, 27, 75, 0.86);
+        --bl-border: rgba(196, 181, 253, 0.28);
+        font-family: 'Hiragino Kaku Gothic ProN', 'Yu Gothic', 'Meiryo', system-ui, -apple-system, sans-serif;
+        color: var(--bl-text);
+        background: linear-gradient(145deg, #120d2d 0%, #1e1b4b 50%, #0f172a 100%);
+        border-radius: 20px;
+        padding: 14px;
+        box-shadow: 0 18px 42px rgba(2, 6, 23, 0.5);
+        user-select: none;
+        position: relative;
+        overflow: hidden;
+      }
+      .jma2-bal-root.fever-mode {
+        box-shadow: 0 0 0 3px #fbbf24, 0 0 34px rgba(251, 191, 36, 0.55);
+      }
+      .jma2-bal-hud {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        background: rgba(15, 23, 42, 0.78);
+        border: 1px solid var(--bl-border);
+        border-radius: 14px;
+        padding: 10px 14px;
+        margin-bottom: 12px;
+      }
+      .jma2-bal-hud-group {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        flex-wrap: wrap;
+      }
+      .jma2-bal-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 5px 12px;
+        border-radius: 999px;
+        font-weight: 800;
+        font-size: 0.92rem;
+        background: rgba(51, 65, 85, 0.75);
+        border: 1px solid rgba(148, 163, 184, 0.28);
+      }
+      .jma2-bal-pill.score {
+        background: linear-gradient(135deg, rgba(245, 158, 11, 0.25), rgba(234, 179, 8, 0.15));
+        border-color: rgba(251, 191, 36, 0.55);
+        color: #fde68a;
+      }
+      .jma2-bal-pill.combo {
+        background: rgba(168, 85, 247, 0.22);
+        border-color: rgba(192, 132, 252, 0.45);
+        color: #e9d5ff;
+      }
+      .jma2-bal-pill.combo.fever {
+        background: linear-gradient(135deg, #f97316, #eab308, #ec4899);
+        border-color: #fef08a;
+        color: #fff;
+        box-shadow: 0 0 18px rgba(251, 191, 36, 0.7);
+        animation: jma2BalPulse 0.7s infinite alternate;
+      }
+      @keyframes jma2BalPulse {
+        from { transform: scale(1); }
+        to { transform: scale(1.07); }
+      }
+      .jma2-bal-progress-bar {
+        width: 90px;
+        height: 8px;
+        background: rgba(148, 163, 184, 0.25);
+        border-radius: 999px;
+        overflow: hidden;
+      }
+      .jma2-bal-progress-fill {
+        height: 100%;
+        background: linear-gradient(90deg, #a855f7, #f59e0b);
+        border-radius: 999px;
+        transition: width 0.35s ease;
+      }
+      .jma2-bal-btn-sm {
+        border: 1px solid rgba(196, 181, 253, 0.35);
+        background: rgba(30, 41, 59, 0.9);
+        color: #f8fafc;
+        border-radius: 10px;
+        padding: 6px 12px;
+        font-weight: 700;
+        font-size: 0.86rem;
+        cursor: pointer;
+        transition: transform 0.12s ease, background 0.15s ease;
+      }
+      .jma2-bal-btn-sm:hover {
+        background: rgba(51, 65, 85, 0.98);
+        transform: translateY(-1px);
+      }
+      .jma2-bal-btn-sm.hint { border-color: rgba(250, 204, 21, 0.55); color: #fef08a; }
+      .jma2-bal-btn-sm.finish { border-color: rgba(52, 211, 153, 0.55); color: #a7f3d0; }
+      .jma2-bal-btn-sm.exit { border-color: rgba(248, 113, 113, 0.45); color: #fecaca; }
+
+      .jma2-bal-eq-banner {
+        background: linear-gradient(135deg, rgba(49, 46, 129, 0.9), rgba(15, 23, 42, 0.92));
+        border: 2px solid rgba(251, 191, 36, 0.5);
+        border-radius: 16px;
+        padding: 12px 16px;
+        margin-bottom: 12px;
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+      }
+      .jma2-bal-eq-left {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+      }
+      .jma2-bal-topic {
+        display: inline-block;
+        width: fit-content;
+        font-size: 0.75rem;
+        font-weight: 800;
+        padding: 2px 10px;
+        border-radius: 999px;
+        background: rgba(168, 85, 247, 0.28);
+        color: #e9d5ff;
+      }
+      .jma2-bal-orig-eq {
+        font-size: 0.84rem;
+        color: #cbd5e1;
+      }
+      .jma2-bal-live-eq {
+        font-size: 1.85rem;
+        font-weight: 900;
+        color: #fde68a;
+        letter-spacing: 0.03em;
+        text-shadow: 0 2px 14px rgba(251, 191, 36, 0.35);
+      }
+      .jma2-bal-trail {
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 6px;
+        margin-top: 4px;
+      }
+      .jma2-bal-trail-chip {
+        font-size: 0.78rem;
+        font-weight: 700;
+        padding: 3px 9px;
+        border-radius: 999px;
+        background: rgba(15, 23, 42, 0.72);
+        border: 1px solid rgba(196, 181, 253, 0.32);
+        color: #cbd5e1;
+      }
+      .jma2-bal-trail-chip.active {
+        background: rgba(251, 191, 36, 0.2);
+        border-color: #fbbf24;
+        color: #fef08a;
+      }
+
+      .jma2-bal-grid {
+        display: grid;
+        grid-template-columns: minmax(320px, 1.25fr) minmax(290px, 0.95fr);
+        gap: 14px;
+        align-items: stretch;
+      }
+      @media (max-width: 860px) {
+        .jma2-bal-grid {
+          grid-template-columns: 1fr;
+        }
+      }
+      .jma2-bal-canvas-wrap {
+        position: relative;
+        background: #0b0920;
+        border-radius: 16px;
+        border: 2px solid rgba(192, 132, 252, 0.42);
+        overflow: hidden;
+        min-height: 360px;
+        height: 410px;
+      }
+      .jma2-bal-canvas-wrap canvas {
+        width: 100%;
+        height: 100%;
+        display: block;
+      }
+      .jma2-bal-legend {
+        position: absolute;
+        top: 10px;
+        left: 10px;
+        display: flex;
+        gap: 8px;
+        flex-wrap: wrap;
+        pointer-events: none;
+      }
+      .jma2-bal-legend span {
+        background: rgba(15, 23, 42, 0.78);
+        border: 1px solid rgba(196, 181, 253, 0.28);
+        border-radius: 999px;
+        padding: 3px 9px;
+        font-size: 0.74rem;
+        font-weight: 700;
+        color: #e2e8f0;
+      }
+      .jma2-bal-panel {
+        display: flex;
+        flex-direction: column;
+        gap: 11px;
+      }
+      .jma2-bal-buddy {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        background: rgba(15, 23, 42, 0.76);
+        border: 1px solid var(--bl-border);
+        border-radius: 14px;
+        padding: 9px 12px;
+      }
+      .jma2-bal-avatar {
+        width: 44px;
+        height: 44px;
+        border-radius: 50%;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 1.55rem;
+        flex-shrink: 0;
+        border: 2px solid rgba(255, 255, 255, 0.35);
+      }
+      .jma2-bal-bubble {
+        background: rgba(30, 41, 59, 0.92);
+        border: 1px solid rgba(192, 132, 252, 0.35);
+        border-radius: 12px;
+        padding: 7px 11px;
+        font-size: 0.87rem;
+        line-height: 1.4;
+        color: #e2e8f0;
+        flex: 1;
+      }
+      .jma2-bal-bubble strong { color: #d8b4fe; }
+
+      .jma2-bal-tabs {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 6px;
+        background: rgba(15, 23, 42, 0.75);
+        padding: 5px;
+        border-radius: 13px;
+        border: 1px solid var(--bl-border);
+      }
+      .jma2-bal-tab {
+        border: none;
+        border-radius: 9px;
+        padding: 8px 10px;
+        font-weight: 800;
+        font-size: 0.86rem;
+        cursor: pointer;
+        background: transparent;
+        color: #94a3b8;
+        transition: background 0.15s ease, color 0.15s ease;
+      }
+      .jma2-bal-tab.active {
+        background: linear-gradient(135deg, #7c3aed, #db2777);
+        color: #fff;
+        box-shadow: 0 4px 12px rgba(124, 58, 237, 0.4);
+      }
+
+      .jma2-bal-hint-box {
+        background: rgba(250, 204, 21, 0.14);
+        border: 1px solid rgba(250, 204, 21, 0.5);
+        color: #fef08a;
+        border-radius: 12px;
+        padding: 8px 12px;
+        font-size: 0.86rem;
+        line-height: 1.45;
+        display: none;
+      }
+      .jma2-bal-hint-box.visible { display: block; }
+
+      .jma2-bal-warn-toast {
+        background: rgba(244, 63, 94, 0.2);
+        border: 1px solid #fb7185;
+        color: #ffe4e6;
+        border-radius: 12px;
+        padding: 9px 12px;
+        font-size: 0.86rem;
+        font-weight: 700;
+        line-height: 1.45;
+        display: none;
+      }
+      .jma2-bal-warn-toast.visible { display: block; }
+
+      .jma2-bal-ctrl-card {
+        background: var(--bl-card);
+        border: 1px solid var(--bl-border);
+        border-radius: 16px;
+        padding: 12px;
+      }
+      .jma2-bal-section-label {
+        font-size: 0.8rem;
+        font-weight: 800;
+        color: #cbd5e1;
+        margin-bottom: 9px;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+      }
+      .jma2-bal-ops-grid {
+        display: grid;
+        grid-template-columns: 1fr;
+        gap: 8px;
+      }
+      .jma2-bal-op-btn {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        border: 2px solid rgba(196, 181, 253, 0.34);
+        background: linear-gradient(135deg, rgba(30, 41, 59, 0.95), rgba(49, 46, 129, 0.55));
+        color: #f8fafc;
+        border-radius: 13px;
+        padding: 10px 13px;
+        cursor: pointer;
+        text-align: left;
+        transition: transform 0.12s ease, border-color 0.15s ease, background 0.15s ease;
+      }
+      .jma2-bal-op-btn:hover:not(:disabled) {
+        border-color: #fbbf24;
+        background: linear-gradient(135deg, rgba(67, 56, 202, 0.72), rgba(124, 58, 237, 0.55));
+        transform: translateY(-2px);
+      }
+      .jma2-bal-op-btn:disabled {
+        opacity: 0.5;
+        cursor: not-allowed;
+      }
+      .jma2-bal-op-btn.is-wrong {
+        border-color: #fb7185;
+        background: rgba(244, 63, 94, 0.25);
+      }
+      .jma2-bal-op-btn.is-ok {
+        border-color: #4ade80;
+        background: rgba(34, 197, 94, 0.25);
+      }
+      .jma2-bal-op-main {
+        font-size: 1rem;
+        font-weight: 900;
+        color: #fef08a;
+      }
+      .jma2-bal-op-sub {
+        font-size: 0.76rem;
+        color: #cbd5e1;
+        margin-top: 2px;
+      }
+      .jma2-bal-op-key {
+        background: rgba(15, 23, 42, 0.75);
+        border: 1px solid rgba(148, 163, 184, 0.35);
+        border-radius: 7px;
+        padding: 3px 8px;
+        font-size: 0.75rem;
+        font-weight: 800;
+        color: #94a3b8;
+        flex-shrink: 0;
+      }
+
+      .jma2-bal-quick-grid {
+        display: grid;
+        grid-template-columns: repeat(2, 1fr);
+        gap: 9px;
+      }
+      .jma2-bal-quick-btn {
+        border: 2px solid rgba(251, 191, 36, 0.38);
+        background: rgba(15, 23, 42, 0.88);
+        color: #fef08a;
+        border-radius: 13px;
+        padding: 13px 10px;
+        font-size: 1.15rem;
+        font-weight: 900;
+        cursor: pointer;
+        transition: transform 0.12s ease, border-color 0.15s ease, background 0.15s ease;
+      }
+      .jma2-bal-quick-btn:hover:not(:disabled) {
+        border-color: #fde047;
+        background: rgba(180, 83, 9, 0.38);
+        transform: translateY(-2px);
+      }
+      .jma2-bal-quick-btn.is-correct {
+        border-color: #4ade80;
+        background: rgba(34, 197, 94, 0.28);
+        color: #bbf7d0;
+      }
+      .jma2-bal-quick-btn.is-wrong {
+        border-color: #fb7185;
+        background: rgba(244, 63, 94, 0.25);
+        color: #fecdd3;
+      }
+
+      .jma2-bal-feedback {
+        border-radius: 14px;
+        padding: 12px 14px;
+        display: none;
+      }
+      .jma2-bal-feedback.visible { display: block; }
+      .jma2-bal-feedback.ok {
+        background: rgba(22, 163, 74, 0.22);
+        border: 2px solid #4ade80;
+      }
+      .jma2-bal-feedback.ng {
+        background: rgba(245, 158, 11, 0.18);
+        border: 2px solid #fbbf24;
+      }
+      .jma2-bal-feedback-title {
+        font-weight: 900;
+        font-size: 1.02rem;
+        margin-bottom: 5px;
+      }
+      .jma2-bal-feedback-body {
+        font-size: 0.88rem;
+        line-height: 1.5;
+        color: #e2e8f0;
+        margin-bottom: 10px;
+      }
+      .jma2-bal-next-btn {
+        width: 100%;
+        border: none;
+        border-radius: 11px;
+        padding: 10px 14px;
+        font-weight: 900;
+        font-size: 0.96rem;
+        background: linear-gradient(135deg, #a855f7, #ec4899);
+        color: #fff;
+        cursor: pointer;
+      }
+    `;
+    document.head.appendChild(style);
+  }
+
+  function escapeHtml(str) {
+    return String(str == null ? '' : str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function drawRoundRect(ctx, x, y, w, h, r) {
+    const rad = Math.min(r, w / 2, h / 2);
+    ctx.beginPath();
+    ctx.moveTo(x + rad, y);
+    ctx.arcTo(x + w, y, x + w, y + h, rad);
+    ctx.arcTo(x + w, y + h, x, y + h, rad);
+    ctx.arcTo(x, y + h, x, y, rad);
+    ctx.arcTo(x, y, x + w, y, rad);
+    ctx.closePath();
+  }
+
+  function formatLinearSide(xCoef, cVal) {
+    const parts = [];
+    if (xCoef !== 0) {
+      if (xCoef === 1) parts.push('x');
+      else if (xCoef === -1) parts.push('-x');
+      else parts.push(`${xCoef}x`);
+    }
+    if (cVal !== 0) {
+      if (parts.length === 0) {
+        parts.push(`${cVal}`);
+      } else if (cVal > 0) {
+        parts.push(`+ ${cVal}`);
+      } else {
+        parts.push(`- ${Math.abs(cVal)}`);
+      }
+    }
+    if (parts.length === 0) return '0';
+    return parts.join(' ');
+  }
+
+  function formatEquationTex(lx, lc, rx, rc) {
+    return `$${formatLinearSide(lx, lc)} = ${formatLinearSide(rx, rc)}$`;
+  }
+
+  function formatEquationPlain(lx, lc, rx, rc) {
+    return `${formatLinearSide(lx, lc)} = ${formatLinearSide(rx, rc)}`;
+  }
+
+  function formatSignedTerm(val, unit) {
+    const u = unit || '';
+    if (val > 0) return `+ ${val}${u}`;
+    return `- ${Math.abs(val)}${u}`;
+  }
+
+  function shuffleArray(arr) {
+    const copy = arr.slice();
+    for (let i = copy.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      const tmp = copy[i];
+      copy[i] = copy[j];
+      copy[j] = tmp;
+    }
+    return copy;
+  }
+
+  function buildFallbackProblems() {
+    return [
+      {
+        id: 'bal_fb_1',
+        topic: '一次方程式の基本',
+        prompt: '天秤をつり合わせて $x$ を求めよう！',
+        equation_display: '$2x + 3 = 11$',
+        left_x: 2, left_c: 3, right_x: 0, right_c: 11, solution: 4,
+        step_ops: [
+          { label: '両辺から -3（移項ワープ！）', desc: '左の +3 を消そう', delta_lx: 0, delta_lc: -3, delta_rx: 0, delta_rc: -3, divide_by: null },
+          { label: '両辺を ÷ 2', desc: '宝箱 x を 1個にしよう', delta_lx: 0, delta_lc: 0, delta_rx: 0, delta_rc: 0, divide_by: 2 }
+        ],
+        choices: [2, 4, 5, 7],
+        hint: 'まず左皿の +3 コインを消すために、両辺から 3 をひこう！',
+        explanation: '両辺から 3 をひくと 2x = 8。次に両辺を 2 でわると x = 4 になるよ！',
+        expected: 'x = 4'
+      },
+      {
+        id: 'bal_fb_2',
+        topic: '移項と負の数',
+        prompt: '両辺に $x$ がある方程式を解こう！',
+        equation_display: '$3x - 4 = x + 6$',
+        left_x: 3, left_c: -4, right_x: 1, right_c: 6, solution: 5,
+        step_ops: [
+          { label: '両辺から -x（xを左へ集める）', desc: '右の x を消そう', delta_lx: -1, delta_lc: 0, delta_rx: -1, delta_rc: 0, divide_by: null },
+          { label: '両辺に +4（移項ワープ！）', desc: '左の -4 を消そう', delta_lx: 0, delta_lc: 4, delta_rx: 0, delta_rc: 4, divide_by: null },
+          { label: '両辺を ÷ 2', desc: 'x を 1個にしよう', delta_lx: 0, delta_lc: 0, delta_rx: 0, delta_rc: 0, divide_by: 2 }
+        ],
+        choices: [1, 3, 5, 6],
+        hint: 'x の宝箱を左皿、コインを右皿に集めてみよう！',
+        explanation: '3x - x = 6 + 4 より 2x = 10、両辺を 2 でわって x = 5 だよ！',
+        expected: 'x = 5'
+      }
+    ];
+  }
+
+  function normalizeProblem(raw, idx) {
+    const p = raw || {};
+    const lx = Number.isFinite(Number(p.left_x)) ? Math.round(Number(p.left_x)) : 2;
+    const lc = Number.isFinite(Number(p.left_c)) ? Math.round(Number(p.left_c)) : 3;
+    const rx = Number.isFinite(Number(p.right_x)) ? Math.round(Number(p.right_x)) : 0;
+    const rc = Number.isFinite(Number(p.right_c)) ? Math.round(Number(p.right_c)) : 11;
+    let sol = Number.isFinite(Number(p.solution)) ? Math.round(Number(p.solution)) : null;
+    if (sol == null && lx !== rx) {
+      sol = Math.round((rc - lc) / (lx - rx));
+    }
+    if (sol == null) sol = 0;
+
+    let choices = Array.isArray(p.choices)
+      ? p.choices.map((c) => Math.round(Number(c))).filter((c) => Number.isFinite(c))
+      : [];
+    if (!choices.includes(sol)) choices.push(sol);
+    const unique = Array.from(new Set(choices));
+    for (const d of [1, -1, 2, -2, 3, -3]) {
+      if (unique.length >= 4) break;
+      if (!unique.includes(sol + d)) unique.push(sol + d);
+    }
+    choices = unique.slice(0, 4).sort((a, b) => a - b);
+
+    return {
+      id: p.id || `bal_${idx}_${Date.now()}`,
+      topic: p.topic || '一次方程式・バランス天秤',
+      prompt: p.prompt || '天秤のつり合いを保ちながら $x$ の正体を見つけよう！',
+      equation_display: p.equation_display || formatEquationTex(lx, lc, rx, rc),
+      left_x: lx,
+      left_c: lc,
+      right_x: rx,
+      right_c: rc,
+      solution: sol,
+      step_ops: Array.isArray(p.step_ops) ? p.step_ops : [],
+      choices,
+      hint: p.hint || '左右の皿に「同じ数」をたす・ひく・わることで、つり合いを保ったまま x だけにできるよ！',
+      explanation: p.explanation || `両辺に同じ操作をくり返すと x = ${sol} になるよ！`,
+      expected: p.expected != null ? String(p.expected) : `x = ${sol}`
+    };
+  }
+
+  window.MathGameBalance = {
+    mount(container, config, callbacks) {
+      injectStyles();
+      const cfg = config || {};
+      const cbs = callbacks || {};
+      const mode = cfg.mode === 'endless' ? 'endless' : 'challenge';
+      const level = Number.isFinite(Number(cfg.level)) ? Number(cfg.level) : 1;
+      const gameId = cfg.gameId || 'balance';
+      const avatar = cfg.avatar || { id: 'default', name: 'テンビン魔導士', icon: '🧙', color: '#a855f7' };
+
+      const renderMath = (str) => {
+        if (typeof cfg.renderMath === 'function') {
+          try { return cfg.renderMath(String(str == null ? '' : str)); } catch (_) {}
+        }
+        return escapeHtml(String(str == null ? '' : str).replace(/\$/g, ''));
+      };
+
+      const playSfx = (name) => {
+        try {
+          if (cfg.sfx && typeof cfg.sfx.play === 'function') cfg.sfx.play(name);
+        } catch (_) {}
+      };
+
+      const rawProblems = Array.isArray(cfg.problems) && cfg.problems.length > 0
+        ? cfg.problems
+        : buildFallbackProblems();
+      const problemQueue = rawProblems.map((p, i) => normalizeProblem(p, i));
+
+      let destroyed = false;
+      let rafId = null;
+      const activeTimers = new Set();
+
+      function safeTimeout(fn, ms) {
+        const id = window.setTimeout(() => {
+          activeTimers.delete(id);
+          if (!destroyed) fn();
+        }, ms);
+        activeTimers.add(id);
+        return id;
+      }
+
+      // Game State
+      let currentIdx = 0;
+      let score = 0;
+      let combo = 0;
+      let maxCombo = 0;
+      let correctCount = 0;
+      let totalCount = 0;
+      let lives = 3;
+      const mistakes = [];
+      let fetchingMore = false;
+      let solveTab = 'balance'; // 'balance' | 'quick'
+      let awaitingNext = false;
+      let locked = false;
+      let stepMistakesThisProblem = 0;
+      let stepOpsCursor = 0;
+      let currentOptions = [];
+
+      // Live Equation State
+      let currentProblem = problemQueue[0];
+      let lx = currentProblem.left_x;
+      let lc = currentProblem.left_c;
+      let rx = currentProblem.right_x;
+      let rc = currentProblem.right_c;
+      let trail = [];
+      let chestOpened = false;
+
+      // Scale Physics & Magic VFX State
+      let beamAngle = 0;
+      let beamAngVel = 0;
+      let targetAngle = 0;
+      let shakeTime = 0;
+      let divideFlash = 0;
+      let divideCount = 1;
+      let timeSec = 0;
+      const flyingItems = [];
+      const particles = [];
+      const floatingTexts = [];
+      const bgStars = Array.from({ length: 32 }, (_, i) => ({
+        x: ((i * 73) % 97) / 100,
+        y: ((i * 41) % 89) / 100,
+        r: 1 + (i % 3) * 0.7,
+        ph: i * 1.1
+      }));
+
+      // Build DOM
+      container.innerHTML = `
+        <div class="jma2-bal-root" id="jma2-bal-root">
+          <div class="jma2-bal-hud">
+            <div class="jma2-bal-hud-group">
+              <div class="jma2-bal-pill" id="bl-progress-pill"></div>
+              <div class="jma2-bal-progress-bar" id="bl-progress-bar">
+                <div class="jma2-bal-progress-fill" id="bl-progress-fill"></div>
+              </div>
+              <div class="jma2-bal-pill score" id="bl-score-pill">⭐ 0 pts</div>
+              <div class="jma2-bal-pill combo" id="bl-combo-pill">⚡ 0 COMBO</div>
+            </div>
+            <div class="jma2-bal-hud-group">
+              <button type="button" class="jma2-bal-btn-sm hint" id="bl-hint-btn">💡 ヒント</button>
+              <button type="button" class="jma2-bal-btn-sm finish" id="bl-finish-btn" style="display:none;">🏁 記録して終了</button>
+              <button type="button" class="jma2-bal-btn-sm exit" id="bl-exit-btn">🚪 終了</button>
+            </div>
+          </div>
+
+          <div class="jma2-bal-eq-banner">
+            <div class="jma2-bal-eq-left">
+              <div class="jma2-bal-topic" id="bl-topic"></div>
+              <div class="jma2-bal-orig-eq" id="bl-orig-eq"></div>
+              <div class="jma2-bal-trail" id="bl-trail"></div>
+            </div>
+            <div class="jma2-bal-live-eq" id="bl-live-eq"></div>
+          </div>
+
+          <div class="jma2-bal-grid">
+            <div class="jma2-bal-canvas-wrap" id="bl-canvas-wrap">
+              <canvas id="bl-canvas"></canvas>
+              <div class="jma2-bal-legend">
+                <span>📦 x = 謎の宝箱</span>
+                <span>🟡 +1 金貨</span>
+                <span>❄️ -1 氷コイン</span>
+              </div>
+            </div>
+
+            <div class="jma2-bal-panel">
+              <div class="jma2-bal-buddy">
+                <div class="jma2-bal-avatar" style="background:${escapeHtml(avatar.color || '#a855f7')}">${escapeHtml(avatar.icon || '🧙')}</div>
+                <div class="jma2-bal-bubble" id="bl-bubble"><strong>${escapeHtml(avatar.name || '相棒')}</strong>：両辺に同じ魔法をかけて x = □ を完成させよう！</div>
+              </div>
+
+              <div class="jma2-bal-tabs">
+                <button type="button" class="jma2-bal-tab active" id="bl-tab-balance">⚖️ 天秤マジック操作</button>
+                <button type="button" class="jma2-bal-tab" id="bl-tab-quick">⚡ 暗算で一発解答！</button>
+              </div>
+
+              <div class="jma2-bal-hint-box" id="bl-hint-box"></div>
+              <div class="jma2-bal-warn-toast" id="bl-warn-toast"></div>
+
+              <div class="jma2-bal-ctrl-card" id="bl-balance-panel">
+                <div class="jma2-bal-section-label">
+                  <span>✨ 魔法の操作を選ぼう（数字キー 1〜4）</span>
+                  <span id="bl-step-badge" style="color:#fbbf24;"></span>
+                </div>
+                <div class="jma2-bal-ops-grid" id="bl-ops-grid"></div>
+              </div>
+
+              <div class="jma2-bal-ctrl-card" id="bl-quick-panel" style="display:none;">
+                <div class="jma2-bal-section-label">
+                  <span>⚡ x の値を一発で選ぼう！（数字キー 1〜4）</span>
+                </div>
+                <div class="jma2-bal-quick-grid" id="bl-quick-grid"></div>
+              </div>
+
+              <div class="jma2-bal-feedback" id="bl-feedback">
+                <div class="jma2-bal-feedback-title" id="bl-feedback-title"></div>
+                <div class="jma2-bal-feedback-body" id="bl-feedback-body"></div>
+                <button type="button" class="jma2-bal-next-btn" id="bl-next-btn">▶ 次の問題へ (Enter)</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      `;
+
+      const rootEl = container.querySelector('#jma2-bal-root');
+      const canvasWrap = container.querySelector('#bl-canvas-wrap');
+      const canvas = container.querySelector('#bl-canvas');
+      const ctx = canvas.getContext('2d');
+      const progressPill = container.querySelector('#bl-progress-pill');
+      const progressBar = container.querySelector('#bl-progress-bar');
+      const progressFill = container.querySelector('#bl-progress-fill');
+      const scorePill = container.querySelector('#bl-score-pill');
+      const comboPill = container.querySelector('#bl-combo-pill');
+      const hintBtn = container.querySelector('#bl-hint-btn');
+      const finishBtn = container.querySelector('#bl-finish-btn');
+      const exitBtn = container.querySelector('#bl-exit-btn');
+      const topicEl = container.querySelector('#bl-topic');
+      const origEqEl = container.querySelector('#bl-orig-eq');
+      const trailEl = container.querySelector('#bl-trail');
+      const liveEqEl = container.querySelector('#bl-live-eq');
+      const bubbleEl = container.querySelector('#bl-bubble');
+      const tabBalance = container.querySelector('#bl-tab-balance');
+      const tabQuick = container.querySelector('#bl-tab-quick');
+      const hintBoxEl = container.querySelector('#bl-hint-box');
+      const warnToastEl = container.querySelector('#bl-warn-toast');
+      const balancePanel = container.querySelector('#bl-balance-panel');
+      const quickPanel = container.querySelector('#bl-quick-panel');
+      const stepBadgeEl = container.querySelector('#bl-step-badge');
+      const opsGridEl = container.querySelector('#bl-ops-grid');
+      const quickGridEl = container.querySelector('#bl-quick-grid');
+      const feedbackEl = container.querySelector('#bl-feedback');
+      const feedbackTitleEl = container.querySelector('#bl-feedback-title');
+      const feedbackBodyEl = container.querySelector('#bl-feedback-body');
+      const nextBtn = container.querySelector('#bl-next-btn');
+
+      function setBuddyMessage(msg) {
+        bubbleEl.innerHTML = `<strong>${escapeHtml(avatar.name || '相棒')}</strong>：${escapeHtml(msg)}`;
+      }
+
+      function updateHud() {
+        if (mode === 'challenge') {
+          const total = problemQueue.length;
+          const shown = Math.min(currentIdx + 1, total);
+          progressPill.textContent = `問題 ${shown} / ${total}`;
+          progressBar.style.display = 'block';
+          progressFill.style.width = `${Math.round((totalCount / Math.max(1, total)) * 100)}%`;
+          finishBtn.style.display = 'none';
+        } else {
+          const hearts = '❤️'.repeat(Math.max(0, lives)) + '🖤'.repeat(Math.max(0, 3 - lives));
+          progressPill.textContent = `${hearts}  クリア ${correctCount}問`;
+          progressBar.style.display = 'none';
+          finishBtn.style.display = totalCount > 0 ? 'inline-block' : 'none';
+        }
+        scorePill.textContent = `⭐ ${score} pts`;
+        if (combo >= 3) {
+          comboPill.textContent = `🔥 FEVER ×2 (${combo}連続!)`;
+          comboPill.classList.add('fever');
+          rootEl.classList.add('fever-mode');
+        } else {
+          comboPill.textContent = `⚡ ${combo} COMBO`;
+          comboPill.classList.remove('fever');
+          rootEl.classList.remove('fever-mode');
+        }
+      }
+
+      function updateEquationDisplay() {
+        liveEqEl.innerHTML = renderMath(formatEquationTex(lx, lc, rx, rc));
+        trailEl.innerHTML = trail.map((t, i) => {
+          const isLast = i === trail.length - 1;
+          return `<span class="jma2-bal-trail-chip ${isLast ? 'active' : ''}">${renderMath(t)}</span>${isLast ? '' : '<span style="color:#94a3b8;font-size:0.75rem;">→</span>'}`;
+        }).join('');
+      }
+
+      function setSolveTab(nextTab) {
+        solveTab = nextTab;
+        tabBalance.classList.toggle('active', solveTab === 'balance');
+        tabQuick.classList.toggle('active', solveTab === 'quick');
+        balancePanel.style.display = solveTab === 'balance' ? 'block' : 'none';
+        quickPanel.style.display = solveTab === 'quick' ? 'block' : 'none';
+      }
+
+      function isSolvedState(aLx, aLc, aRx, aRc) {
+        return (aLx === 1 && aLc === 0 && aRx === 0) || (aRx === 1 && aRc === 0 && aLx === 0);
+      }
+
+      function checkOpValidForState(op) {
+        if (!op) return null;
+        if (op.divide_by && Number(op.divide_by) !== 0) {
+          const d = Number(op.divide_by);
+          if (lx % d === 0 && lc % d === 0 && rx % d === 0 && rc % d === 0) {
+            const nlx = lx / d;
+            const nlc = lc / d;
+            const nrx = rx / d;
+            const nrc = rc / d;
+            if (nlx * currentProblem.solution + nlc === nrx * currentProblem.solution + nrc) {
+              return { nlx, nlc, nrx, nrc, kind: 'divide', divisor: d };
+            }
+          }
+          return null;
+        }
+        const dlx = Number(op.delta_lx) || 0;
+        const dlc = Number(op.delta_lc) || 0;
+        const drx = Number(op.delta_rx) || 0;
+        const drc = Number(op.delta_rc) || 0;
+        if (dlx === 0 && dlc === 0 && drx === 0 && drc === 0) return null;
+        if (dlx !== drx || dlc !== drc) return null; // must be balanced!
+        const nlx = lx + dlx;
+        const nlc = lc + dlc;
+        const nrx = rx + drx;
+        const nrc = rc + drc;
+        if (nlx * currentProblem.solution + nlc === nrx * currentProblem.solution + nrc) {
+          return { nlx, nlc, nrx, nrc, kind: dlx !== 0 ? 'shift_x' : 'shift_c', deltaX: dlx, deltaC: dlc };
+        }
+        return null;
+      }
+
+      function buildStepOptions() {
+        const options = [];
+        const usedKeys = new Set();
+
+        function addOption(opt) {
+          const key = opt.label;
+          if (usedKeys.has(key)) return;
+          usedKeys.add(key);
+          options.push(opt);
+        }
+
+        // 1. Determine the best canonical next step (prefer problem.step_ops if valid)
+        let primaryCorrect = null;
+        if (stepOpsCursor < currentProblem.step_ops.length) {
+          const cand = currentProblem.step_ops[stepOpsCursor];
+          const sim = checkOpValidForState(cand);
+          if (sim && (sim.nlx !== lx || sim.nlc !== lc || sim.nrx !== rx || sim.nrc !== rc)) {
+            primaryCorrect = {
+              label: cand.label || '両辺を整理する',
+              desc: cand.desc || 'つり合いを保って式をスッキリさせよう！',
+              isCorrect: true,
+              balanced: true,
+              sim,
+              advancesCursor: true
+            };
+          }
+        }
+
+        // Dynamic algebraic solver fallback (works for ANY state!)
+        if (!primaryCorrect) {
+          if (rx !== 0) {
+            const dx = -rx;
+            const sim = { nlx: lx + dx, nlc: lc, nrx: 0, nrc: rc, kind: 'shift_x', deltaX: dx, deltaC: 0 };
+            primaryCorrect = {
+              label: dx > 0 ? `両辺に +${dx === 1 ? '' : dx}x（移項ワープ！）` : `両辺から ${dx === -1 ? '-x' : `${dx}x`}（移項ワープ！）`,
+              desc: '右辺の x を左辺に集めよう',
+              isCorrect: true,
+              balanced: true,
+              sim
+            };
+          } else if (lc !== 0) {
+            const dc = -lc;
+            const sim = { nlx: lx, nlc: 0, nrx: rx, nrc: rc + dc, kind: 'shift_c', deltaX: 0, deltaC: dc };
+            primaryCorrect = {
+              label: dc > 0 ? `両辺に +${dc}（移項ワープ！）` : `両辺から -${Math.abs(dc)}（移項ワープ！）`,
+              desc: `左辺の ${formatSignedTerm(lc, '')} を消そう`,
+              isCorrect: true,
+              balanced: true,
+              sim
+            };
+          } else if (lx !== 1 && lx !== 0) {
+            const d = lx;
+            const sim = { nlx: 1, nlc: 0, nrx: 0, nrc: rc / d, kind: 'divide', divisor: d };
+            primaryCorrect = {
+              label: d === -1 ? '両辺に × (-1)（符号を反転）' : `両辺を ÷ ${d < 0 ? `(${d})` : d}`,
+              desc: '宝箱 x を 1個にしよう！',
+              isCorrect: true,
+              balanced: true,
+              sim
+            };
+          }
+        }
+
+        if (primaryCorrect) addOption(primaryCorrect);
+
+        // 2. Build 3 smart, educational distractors tailored to the current step!
+        const sim = primaryCorrect ? primaryCorrect.sim : null;
+        if (sim && sim.kind === 'shift_c') {
+          const dc = sim.deltaC; // e.g. -3 when lc = +3
+          const wrongSign = -dc;
+          addOption({
+            label: wrongSign > 0 ? `両辺に +${wrongSign}` : `両辺から -${Math.abs(wrongSign)}`,
+            desc: '符号に注意！消えるかな？',
+            isCorrect: false,
+            balanced: true,
+            tiltDir: wrongSign > 0 ? -1 : 1,
+            reason: `符号が逆だよ！左辺の ${formatSignedTerm(lc, '')} を 0 にするには、反対の符号「${formatSignedTerm(dc, '')}」を両辺にしよう！`
+          });
+          addOption({
+            label: dc > 0 ? `左辺だけ +${dc}` : `左辺だけ -${Math.abs(dc)}`,
+            desc: '片方だけ変えたらどうなる？',
+            isCorrect: false,
+            balanced: false,
+            tiltDir: dc > 0 ? -1 : 1,
+            reason: 'おっと！天秤が傾いたよ！左辺だけ変えるとつり合いが崩れちゃう。左右「両辺」に同じことをしよう！'
+          });
+          const divDistract = Math.abs(lx) > 1 ? lx : 2;
+          addOption({
+            label: `先に両辺を ÷ ${divDistract}`,
+            desc: 'コインが残ったまま割れるかな？',
+            isCorrect: false,
+            balanced: false,
+            tiltDir: 1,
+            reason: `まだ左皿に ${formatSignedTerm(lc, '')} のコインが残っているよ！先にコインを移項してから割るとスッキリするよ！`
+          });
+        } else if (sim && sim.kind === 'shift_x') {
+          const dx = sim.deltaX;
+          const wrongSign = -dx;
+          addOption({
+            label: wrongSign > 0 ? `両辺に +${wrongSign === 1 ? '' : wrongSign}x` : `両辺から ${wrongSign === -1 ? '-x' : `${wrongSign}x`}`,
+            desc: 'x が消えるか増えるかチェック！',
+            isCorrect: false,
+            balanced: true,
+            tiltDir: 1,
+            reason: `おしい！右辺の ${formatLinearSide(rx, 0)} を消すには、反対の符号「${formatSignedTerm(dx, 'x')}」を両辺にしよう！`
+          });
+          addOption({
+            label: dx > 0 ? `右辺だけ +${dx === 1 ? '' : dx}x` : `右辺だけ ${dx === -1 ? '-x' : `${dx}x`}`,
+            desc: '片方の皿だけ操作すると…？',
+            isCorrect: false,
+            balanced: false,
+            tiltDir: -1,
+            reason: 'ガタン！天秤が傾いたよ！方程式は「両辺に同じ操作」をするのが鉄則だよ！'
+          });
+          const wrongC = rc !== 0 ? -rc : 2;
+          addOption({
+            label: `両辺を ÷ ${Math.abs(lx) > 1 ? Math.abs(lx) : 2}`,
+            desc: '先に x を片方に集めよう',
+            isCorrect: false,
+            balanced: false,
+            tiltDir: 1,
+            reason: '左右の皿に x が分かれているよ！まずは x の宝箱を左皿に集めよう！'
+          });
+          // Ensure a 4th option if needed
+          addOption({
+            label: wrongC > 0 ? `左辺だけ +${wrongC}` : `左辺だけ -${Math.abs(wrongC)}`,
+            desc: 'つり合いを保てるかな？',
+            isCorrect: false,
+            balanced: false,
+            tiltDir: 1,
+            reason: '片方の皿だけ変えると天秤が傾いちゃうよ！'
+          });
+        } else if (sim && sim.kind === 'divide') {
+          const d = sim.divisor;
+          addOption({
+            label: d > 0 ? `両辺から -${d}` : `両辺に +${Math.abs(d)}`,
+            desc: 'ひき算とわり算、どっち？',
+            isCorrect: false,
+            balanced: false,
+            tiltDir: 1,
+            reason: `${formatLinearSide(lx, 0)} は「${d} × x」のかけ算だよ！x を1個にするには「÷ ${d < 0 ? `(${d})` : d}」を使おう！`
+          });
+          addOption({
+            label: `左辺だけ ÷ ${d < 0 ? `(${d})` : d}`,
+            desc: '右のコインも一緒に割る？',
+            isCorrect: false,
+            balanced: false,
+            tiltDir: 1,
+            reason: 'ガタン！左だけ割ると右が重くなっちゃうよ！左右「両辺」を同じ数でわろう！'
+          });
+          const altDiv = d === 2 ? 3 : (d === -2 ? 2 : (d < 0 ? -d : d + 1));
+          addOption({
+            label: `両辺を ÷ ${altDiv < 0 ? `(${altDiv})` : altDiv}`,
+            desc: '宝箱の数と同じ数で割ろう',
+            isCorrect: false,
+            balanced: true,
+            tiltDir: -1,
+            reason: `左皿にある宝箱は ${d} 個だよ！同じ数「${d}」で割ればピッタリ 1x になるよ！`
+          });
+        }
+
+        return shuffleArray(options.slice(0, 4));
+      }
+
+      function renderStepButtons() {
+        currentOptions = buildStepOptions();
+        stepBadgeEl.textContent = `ステップ ${trail.length}`;
+        opsGridEl.innerHTML = '';
+        currentOptions.forEach((opt, i) => {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'jma2-bal-op-btn';
+          btn.innerHTML = `
+            <div>
+              <div class="jma2-bal-op-main">${escapeHtml(opt.label)}</div>
+              <div class="jma2-bal-op-sub">${escapeHtml(opt.desc)}</div>
+            </div>
+            <span class="jma2-bal-op-key">${i + 1}</span>
+          `;
+          btn.addEventListener('click', () => handleStepChoice(opt, btn));
+          opsGridEl.appendChild(btn);
+        });
+      }
+
+      function renderQuickButtons() {
+        quickGridEl.innerHTML = '';
+        currentProblem.choices.forEach((val, i) => {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'jma2-bal-quick-btn';
+          btn.dataset.val = String(val);
+          btn.textContent = `x = ${val}`;
+          btn.addEventListener('click', () => handleQuickChoice(val, btn));
+          quickGridEl.appendChild(btn);
+        });
+      }
+
+      function spawnParticles(x, y, count, colors) {
+        for (let i = 0; i < count; i++) {
+          const a = Math.random() * Math.PI * 2;
+          const sp = 60 + Math.random() * 190;
+          particles.push({
+            x, y,
+            vx: Math.cos(a) * sp,
+            vy: Math.sin(a) * sp - 50,
+            r: 2.5 + Math.random() * 4.5,
+            color: colors[Math.floor(Math.random() * colors.length)],
+            life: 0.7 + Math.random() * 0.5,
+            maxLife: 1.2
+          });
+        }
+      }
+
+      function spawnFloatingText(x, y, text, color) {
+        floatingTexts.push({ x, y, text, color, life: 1.3, maxLife: 1.3 });
+      }
+
+      function spawnMagicTransfer(sim) {
+        const leftX = cssWidth * 0.27;
+        const rightX = cssWidth * 0.73;
+        const panY = cssHeight * 0.62;
+        if (sim.kind === 'shift_c') {
+          const n = Math.min(6, Math.abs(sim.deltaC));
+          const origPositive = sim.deltaC < 0; // removing positive coins from left -> ice/negative fly right
+          for (let i = 0; i < n; i++) {
+            flyingItems.push({
+              sx: leftX + (Math.random() - 0.5) * 40,
+              sy: panY - 25 - Math.random() * 25,
+              ex: rightX + (Math.random() - 0.5) * 40,
+              ey: panY - 25 - Math.random() * 25,
+              t: -i * 0.06,
+              dur: 0.55,
+              fromColor: origPositive ? '#fbbf24' : '#38bdf8',
+              toColor: origPositive ? '#38bdf8' : '#fbbf24',
+              labelFrom: origPositive ? '+1' : '-1',
+              labelTo: origPositive ? '-1' : '+1',
+              isBox: false
+            });
+          }
+          spawnParticles(leftX, panY - 25, 16, ['#fde047', '#38bdf8', '#ffffff']);
+          spawnFloatingText(cssWidth * 0.5, panY - 125, '✨ 移項ワープ！符号チェンジ！', '#fde047');
+        } else if (sim.kind === 'shift_x') {
+          const n = Math.min(4, Math.abs(sim.deltaX));
+          for (let i = 0; i < n; i++) {
+            flyingItems.push({
+              sx: rightX + (Math.random() - 0.5) * 30,
+              sy: panY - 30,
+              ex: leftX + (Math.random() - 0.5) * 30,
+              ey: panY - 30,
+              t: -i * 0.08,
+              dur: 0.55,
+              fromColor: '#a855f7',
+              toColor: '#ec4899',
+              labelFrom: 'x',
+              labelTo: '-x',
+              isBox: true
+            });
+          }
+          spawnParticles(rightX, panY - 25, 16, ['#c084fc', '#f472b6', '#ffffff']);
+          spawnFloatingText(cssWidth * 0.5, panY - 125, '✨ x を左皿へワープ！', '#e9d5ff');
+        } else if (sim.kind === 'divide') {
+          divideFlash = 0.75;
+          divideCount = Math.abs(sim.divisor) || 2;
+          spawnParticles(leftX, panY - 25, 18, ['#fde047', '#4ade80', '#ffffff']);
+          spawnParticles(rightX, panY - 25, 18, ['#fde047', '#4ade80', '#ffffff']);
+          spawnFloatingText(cssWidth * 0.5, panY - 125, `⚡ 両辺を ÷ ${sim.divisor}！`, '#4ade80');
+        }
+      }
+
+      function handleStepChoice(opt, btnEl) {
+        if (locked || awaitingNext) return;
+        warnToastEl.classList.remove('visible');
+
+        if (!opt.isCorrect) {
+          playSfx('wrong');
+          beamAngVel = (opt.tiltDir || 1) * 3.8;
+          targetAngle = (opt.tiltDir || 1) * 0.32;
+          shakeTime = 0.35;
+          btnEl.classList.add('is-wrong');
+          btnEl.disabled = true;
+          stepMistakesThisProblem += 1;
+          combo = 0;
+          updateHud();
+
+          safeTimeout(() => {
+            targetAngle = 0;
+          }, 680);
+
+          if (stepMistakesThisProblem >= 2) {
+            // Show gentle explanation & advance
+            finishProblemWrong(`操作ミス（${opt.label}）`);
+          } else {
+            warnToastEl.textContent = `⚖️ ${opt.reason}（もう1回えらんでみよう！）`;
+            warnToastEl.classList.add('visible');
+            setBuddyMessage('ガタン！天秤が傾いちゃった！左右に同じ魔法をかけてみよう✨');
+            spawnFloatingText(cssWidth * 0.5, cssHeight * 0.32, '⚖️ バランス崩壊！', '#fb7185');
+          }
+          return;
+        }
+
+        // Valid step!
+        locked = true;
+        btnEl.classList.add('is-ok');
+        playSfx('move');
+        const sim = opt.sim;
+        spawnMagicTransfer(sim);
+
+        // Gentle celebratory bounce
+        beamAngVel = (Math.random() > 0.5 ? 1 : -1) * 0.65;
+        targetAngle = 0;
+
+        safeTimeout(() => {
+          lx = sim.nlx;
+          lc = sim.nlc;
+          rx = sim.nrx;
+          rc = sim.nrc;
+          if (opt.advancesCursor) stepOpsCursor += 1;
+          trail.push(formatEquationTex(lx, lc, rx, rc));
+          updateEquationDisplay();
+
+          if (isSolvedState(lx, lc, rx, rc)) {
+            chestOpened = true;
+            finishProblemCorrect(stepMistakesThisProblem === 0);
+          } else {
+            locked = false;
+            setBuddyMessage('ナイス魔法！あと一歩で宝箱 x が開くよ！✨');
+            renderStepButtons();
+          }
+        }, 420);
+      }
+
+      function handleQuickChoice(val, btnEl) {
+        if (locked || awaitingNext) return;
+        locked = true;
+        const qBtns = quickGridEl.querySelectorAll('button');
+        qBtns.forEach((b) => {
+          b.disabled = true;
+          const v = Number(b.dataset.val);
+          if (v === currentProblem.solution) b.classList.add('is-correct');
+          else if (v === val && v !== currentProblem.solution) b.classList.add('is-wrong');
+        });
+
+        if (val === currentProblem.solution) {
+          lx = 1; lc = 0; rx = 0; rc = currentProblem.solution;
+          chestOpened = true;
+          trail.push(formatEquationTex(1, 0, 0, currentProblem.solution));
+          updateEquationDisplay();
+          finishProblemCorrect(true);
+        } else {
+          beamAngVel = 3.5;
+          targetAngle = 0.28;
+          shakeTime = 0.35;
+          safeTimeout(() => { targetAngle = 0; }, 700);
+          finishProblemWrong(`x = ${val}`);
+        }
+      }
+
+      function finishProblemCorrect(perfect) {
+        totalCount += 1;
+        correctCount += 1;
+        if (perfect) {
+          combo += 1;
+          if (combo > maxCombo) maxCombo = combo;
+        } else {
+          combo = 1;
+          if (combo > maxCombo) maxCombo = combo;
+        }
+        const mult = combo >= 3 ? 2 : 1;
+        const base = perfect ? 120 : 80;
+        const gained = (base + Math.min(100, (combo - 1) * 20)) * mult;
+        score += gained;
+
+        if (combo === 3) {
+          playSfx('fever');
+          setBuddyMessage('大成功！3連続で 🔥FEVER×2 魔法モード発動だよ！！');
+        } else if (combo > 3) {
+          playSfx('combo');
+          setBuddyMessage(`${combo}連続クリア！方程式マスターの魔法使いだね！✨`);
+        } else {
+          playSfx('correct');
+          setBuddyMessage(`ピタリとつり合った！宝箱の中身は x = ${currentProblem.solution} だよ！`);
+        }
+
+        spawnParticles(cssWidth * 0.27, cssHeight * 0.56, 32, ['#fde047', '#4ade80', '#c084fc', '#ffffff']);
+        spawnParticles(cssWidth * 0.73, cssHeight * 0.56, 22, ['#fde047', '#38bdf8', '#f472b6']);
+        spawnFloatingText(cssWidth * 0.5, cssHeight * 0.26, `x = ${currentProblem.solution} !  +${gained}`, mult === 2 ? '#fde047' : '#4ade80');
+
+        feedbackEl.className = 'jma2-bal-feedback visible ok';
+        feedbackTitleEl.textContent = `🎉 正解！ x = ${currentProblem.solution} を見つけた！（+${gained} pts）`;
+        feedbackBodyEl.innerHTML = renderMath(currentProblem.explanation);
+        nextBtn.textContent = mode === 'challenge' && currentIdx + 1 >= problemQueue.length
+          ? '🏆 結果を見る (Enter)'
+          : '▶ 次の問題へ (Enter)';
+        awaitingNext = true;
+        updateHud();
+
+        const thisIdx = currentIdx;
+        safeTimeout(() => {
+          if (awaitingNext && currentIdx === thisIdx) advanceNext();
+        }, 1600);
+      }
+
+      function finishProblemWrong(userAnswerStr) {
+        locked = true;
+        totalCount += 1;
+        combo = 0;
+        if (mode === 'endless') lives -= 1;
+
+        mistakes.push({
+          id: currentProblem.id,
+          prompt: `${currentProblem.prompt} (${currentProblem.equation_display})`,
+          expected: currentProblem.expected,
+          user_answer: userAnswerStr,
+          hint: currentProblem.hint,
+          explanation: currentProblem.explanation,
+          topic: currentProblem.topic
+        });
+
+        setBuddyMessage(`ドンマイ！正解は x = ${currentProblem.solution} だよ。手順をチェックしよう✨`);
+        feedbackEl.className = 'jma2-bal-feedback visible ng';
+        feedbackTitleEl.textContent = `💡 おしい！正解は x = ${currentProblem.solution} だよ！`;
+        feedbackBodyEl.innerHTML = renderMath(currentProblem.explanation);
+        if ((mode === 'endless' && lives <= 0) || (mode === 'challenge' && currentIdx + 1 >= problemQueue.length)) {
+          nextBtn.textContent = '🏆 結果を見る (Enter)';
+        } else {
+          nextBtn.textContent = 'わかった！次の問題へ (Enter)';
+        }
+        awaitingNext = true;
+        updateHud();
+      }
+
+      function advanceNext() {
+        if (!awaitingNext) return;
+        awaitingNext = false;
+        if (mode === 'endless' && lives <= 0) {
+          finishGame();
+          return;
+        }
+        if (mode === 'challenge' && currentIdx + 1 >= problemQueue.length) {
+          finishGame();
+          return;
+        }
+        loadProblem(currentIdx + 1);
+      }
+
+      function maybeFetchMoreEndless() {
+        if (mode !== 'endless' || fetchingMore) return;
+        if (problemQueue.length - currentIdx > 3) return;
+        if (typeof cfg.fetchMoreProblems !== 'function') return;
+        fetchingMore = true;
+        Promise.resolve(cfg.fetchMoreProblems())
+          .then((more) => {
+            if (destroyed) return;
+            if (Array.isArray(more) && more.length > 0) {
+              more.forEach((p, i) => problemQueue.push(normalizeProblem(p, problemQueue.length + i)));
+            }
+          })
+          .catch(() => {})
+          .finally(() => { fetchingMore = false; });
+      }
+
+      function loadProblem(idx) {
+        if (idx >= problemQueue.length) {
+          if (mode === 'endless') {
+            problemQueue.push(...buildFallbackProblems().map((p, i) => ({ ...p, id: `bal_endless_${Date.now()}_${i}` })));
+          } else {
+            finishGame();
+            return;
+          }
+        }
+        currentIdx = idx;
+        currentProblem = problemQueue[currentIdx];
+        lx = currentProblem.left_x;
+        lc = currentProblem.left_c;
+        rx = currentProblem.right_x;
+        rc = currentProblem.right_c;
+        stepOpsCursor = 0;
+        stepMistakesThisProblem = 0;
+        locked = false;
+        awaitingNext = false;
+        chestOpened = false;
+        targetAngle = 0;
+        beamAngVel = 0.45;
+        trail = [formatEquationTex(lx, lc, rx, rc)];
+
+        topicEl.textContent = `⚖️ ${currentProblem.topic}`;
+        origEqEl.innerHTML = `問題：${renderMath(currentProblem.equation_display)}（${renderMath(currentProblem.prompt)}）`;
+        hintBoxEl.classList.remove('visible');
+        hintBoxEl.innerHTML = `💡 <strong>ヒント：</strong>${renderMath(currentProblem.hint)}`;
+        warnToastEl.classList.remove('visible');
+        feedbackEl.classList.remove('visible', 'ok', 'ng');
+
+        updateEquationDisplay();
+        renderStepButtons();
+        renderQuickButtons();
+        updateHud();
+        setBuddyMessage('左右の皿を見くらべて、x の宝箱だけにする魔法を選ぼう！');
+        maybeFetchMoreEndless();
+      }
+
+      function finishGame() {
+        if (destroyed) return;
+        playSfx('clear');
+        const summary = {
+          game_id: gameId,
+          level,
+          mode,
+          score,
+          max_combo: maxCombo,
+          correct_count: correctCount,
+          total_count: totalCount,
+          mistakes
+        };
+        if (typeof cbs.onFinish === 'function') cbs.onFinish(summary);
+      }
+
+      // Canvas Sizing & Rendering
+      let cssWidth = 460;
+      let cssHeight = 410;
+
+      function resizeCanvas() {
+        if (destroyed) return;
+        const rect = canvasWrap.getBoundingClientRect();
+        cssWidth = Math.max(280, Math.floor(rect.width || 460));
+        cssHeight = Math.max(320, Math.floor(rect.height || 410));
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        canvas.width = Math.floor(cssWidth * dpr);
+        canvas.height = Math.floor(cssHeight * dpr);
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      }
+
+      function drawTreasureChest(x, y, neg, opened, solVal) {
+        const w = 26;
+        const h = 22;
+        ctx.save();
+        ctx.translate(x, y);
+        // Glow when opened
+        if (opened) {
+          const g = ctx.createRadialGradient(0, -10, 2, 0, -10, 32);
+          g.addColorStop(0, 'rgba(253, 224, 71, 0.85)');
+          g.addColorStop(1, 'rgba(253, 224, 71, 0)');
+          ctx.fillStyle = g;
+          ctx.beginPath();
+          ctx.arc(0, -10, 32, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        // Chest body
+        drawRoundRect(ctx, -w / 2, -h, w, h, 4);
+        ctx.fillStyle = neg ? '#be123c' : '#7c3aed';
+        ctx.fill();
+        ctx.strokeStyle = '#fbbf24';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+
+        // Lid band
+        ctx.fillStyle = '#fbbf24';
+        ctx.fillRect(-w / 2, -h + 5, w, 3);
+
+        // Label x or -x
+        ctx.fillStyle = '#fff';
+        ctx.font = '900 11px system-ui, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(opened ? String(solVal) : (neg ? '-x' : 'x'), 0, -h / 2 + 2);
+        ctx.restore();
+      }
+
+      function drawCoin(x, y, positive, labelOverride) {
+        const r = 10;
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.beginPath();
+        ctx.arc(0, 0, r, 0, Math.PI * 2);
+        ctx.fillStyle = positive ? '#f59e0b' : '#0284c7';
+        ctx.fill();
+        ctx.lineWidth = 2;
+        ctx.strokeStyle = positive ? '#fef08a' : '#bae6fd';
+        ctx.stroke();
+        ctx.fillStyle = '#fff';
+        ctx.font = '900 9.5px system-ui, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(labelOverride || (positive ? '+1' : '-1'), 0, 0.5);
+        ctx.restore();
+      }
+
+      function drawPanContents(cx, panTopY, xCoef, cVal) {
+        // Draw treasure chests (left side of pan) and coins (right side of pan)
+        const absX = Math.abs(xCoef);
+        const absC = Math.abs(cVal);
+        const hasBoth = absX > 0 && absC > 0;
+
+        // Draw x chests
+        if (absX > 0) {
+          const baseX = hasBoth ? cx - 34 : cx;
+          if (absX <= 6) {
+            const cols = Math.min(3, absX);
+            for (let i = 0; i < absX; i++) {
+              const col = i % cols;
+              const row = Math.floor(i / cols);
+              const px = baseX + (col - (cols - 1) / 2) * 28;
+              const py = panTopY - row * 24;
+              drawTreasureChest(px, py, xCoef < 0, chestOpened && absX === 1, currentProblem.solution);
+            }
+          } else {
+            drawTreasureChest(baseX, panTopY, xCoef < 0, false, 0);
+            ctx.fillStyle = '#fef08a';
+            ctx.font = '900 13px system-ui, sans-serif';
+            ctx.textAlign = 'left';
+            ctx.fillText(`×${absX}`, baseX + 16, panTopY - 8);
+          }
+        }
+
+        // Draw constant coins
+        if (absC > 0) {
+          const baseX = hasBoth ? cx + 32 : cx;
+          if (absC <= 12) {
+            const cols = Math.min(4, absC);
+            for (let i = 0; i < absC; i++) {
+              const col = i % cols;
+              const row = Math.floor(i / cols);
+              const px = baseX + (col - (cols - 1) / 2) * 21;
+              const py = panTopY - 10 - row * 20;
+              drawCoin(px, py, cVal > 0);
+            }
+          } else {
+            // Compact tens + ones representation
+            const tens = Math.floor(absC / 10);
+            const ones = absC % 10;
+            const sign = cVal > 0 ? '+' : '-';
+            drawCoin(baseX - 16, panTopY - 14, cVal > 0, `${sign}10`);
+            ctx.fillStyle = '#fef08a';
+            ctx.font = '900 11px system-ui, sans-serif';
+            ctx.textAlign = 'left';
+            ctx.fillText(`×${tens}`, baseX - 3, panTopY - 11);
+            if (ones > 0) {
+              drawCoin(baseX + 26, panTopY - 14, cVal > 0, `${sign}${ones}`);
+            }
+          }
+        }
+
+        // Empty pan badge "0"
+        if (absX === 0 && absC === 0) {
+          ctx.fillStyle = 'rgba(148, 163, 184, 0.7)';
+          ctx.font = '900 14px system-ui, sans-serif';
+          ctx.textAlign = 'center';
+          ctx.fillText('0（空っぽ）', cx, panTopY - 10);
+        }
+      }
+
+      function drawScene(dt) {
+        timeSec += dt;
+
+        // Damped spring physics for balance beam
+        const idleSway = Math.sin(timeSec * 1.9) * 0.014;
+        const desired = targetAngle + idleSway;
+        const k = 42;
+        const damp = 5.2;
+        beamAngVel += ((desired - beamAngle) * k - beamAngVel * damp) * dt;
+        beamAngle += beamAngVel * dt;
+
+        if (shakeTime > 0) shakeTime = Math.max(0, shakeTime - dt);
+        if (divideFlash > 0) divideFlash = Math.max(0, divideFlash - dt);
+
+        ctx.save();
+        if (shakeTime > 0) {
+          const mag = shakeTime * 14;
+          ctx.translate((Math.random() - 0.5) * mag, (Math.random() - 0.5) * mag);
+        }
+
+        // 1. Starry Magic Workshop Background
+        const bgGrad = ctx.createLinearGradient(0, 0, 0, cssHeight);
+        bgGrad.addColorStop(0, '#0f0a29');
+        bgGrad.addColorStop(0.65, '#1e1b4b');
+        bgGrad.addColorStop(1, '#0b1120');
+        ctx.fillStyle = bgGrad;
+        ctx.fillRect(0, 0, cssWidth, cssHeight);
+
+        bgStars.forEach((st) => {
+          const a = 0.3 + 0.55 * Math.abs(Math.sin(timeSec * 1.7 + st.ph));
+          ctx.fillStyle = `rgba(254, 240, 138, ${a})`;
+          ctx.beginPath();
+          ctx.arc(st.x * cssWidth, st.y * cssHeight * 0.75, st.r, 0, Math.PI * 2);
+          ctx.fill();
+        });
+
+        // Alchemy table floor
+        const tableY = cssHeight - 36;
+        ctx.fillStyle = '#1e293b';
+        ctx.fillRect(0, tableY, cssWidth, 36);
+        ctx.strokeStyle = 'rgba(251, 191, 36, 0.35)';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(0, tableY);
+        ctx.lineTo(cssWidth, tableY);
+        ctx.stroke();
+
+        // 2. Balance Pedestal & Pillar
+        const pivotX = cssWidth / 2;
+        const pivotY = cssHeight * 0.33;
+        const beamHalf = Math.min(155, cssWidth * 0.34);
+
+        // Base
+        const baseGrad = ctx.createLinearGradient(pivotX - 65, tableY - 22, pivotX + 65, tableY);
+        baseGrad.addColorStop(0, '#b45309');
+        baseGrad.addColorStop(0.5, '#fbbf24');
+        baseGrad.addColorStop(1, '#92400e');
+        ctx.fillStyle = baseGrad;
+        drawRoundRect(ctx, pivotX - 64, tableY - 20, 128, 22, 10);
+        ctx.fill();
+
+        // Center column
+        ctx.fillStyle = '#d97706';
+        ctx.fillRect(pivotX - 9, pivotY, 18, tableY - pivotY - 18);
+        ctx.fillStyle = '#fef08a';
+        ctx.fillRect(pivotX - 3, pivotY + 6, 4, tableY - pivotY - 28);
+
+        // 3. Tilting Beam
+        const cosA = Math.cos(beamAngle);
+        const sinA = Math.sin(beamAngle);
+        const leftEndX = pivotX - cosA * beamHalf;
+        const leftEndY = pivotY - sinA * beamHalf;
+        const rightEndX = pivotX + cosA * beamHalf;
+        const rightEndY = pivotY + sinA * beamHalf;
+
+        ctx.save();
+        ctx.strokeStyle = '#fbbf24';
+        ctx.lineWidth = 10;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(leftEndX, leftEndY);
+        ctx.lineTo(rightEndX, rightEndY);
+        ctx.stroke();
+        ctx.strokeStyle = '#fef9c3';
+        ctx.lineWidth = 3;
+        ctx.stroke();
+        ctx.restore();
+
+        // Glowing '=' Center Gem at Pivot
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(pivotX, pivotY, 20, 0, Math.PI * 2);
+        ctx.fillStyle = Math.abs(beamAngle) > 0.14 ? '#ef4444' : '#7c3aed';
+        ctx.fill();
+        ctx.lineWidth = 3;
+        ctx.strokeStyle = '#fde047';
+        ctx.stroke();
+        ctx.fillStyle = '#fff';
+        ctx.font = '900 18px system-ui, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(Math.abs(beamAngle) > 0.14 ? '≠' : '=', pivotX, pivotY + 1);
+        ctx.restore();
+
+        // 4. Hanging Pans (Left & Right)
+        const chainLen = Math.min(115, cssHeight * 0.28);
+        const panW = Math.min(148, cssWidth * 0.34);
+
+        function drawPan(endX, endY, xCoef, cVal, sideName) {
+          const panY = endY + chainLen;
+          // Chains
+          ctx.strokeStyle = 'rgba(253, 224, 71, 0.72)';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.moveTo(endX, endY);
+          ctx.lineTo(endX - panW * 0.42, panY);
+          ctx.moveTo(endX, endY);
+          ctx.lineTo(endX + panW * 0.42, panY);
+          ctx.stroke();
+
+          // Pan bowl
+          ctx.fillStyle = '#f59e0b';
+          ctx.beginPath();
+          ctx.moveTo(endX - panW * 0.5, panY);
+          ctx.lineTo(endX + panW * 0.5, panY);
+          ctx.quadraticCurveTo(endX, panY + 26, endX - panW * 0.5, panY);
+          ctx.fill();
+          ctx.strokeStyle = '#fef08a';
+          ctx.lineWidth = 2.5;
+          ctx.stroke();
+
+          // Pan contents
+          drawPanContents(endX, panY - 2, xCoef, cVal);
+
+          // Division prism lines overlay
+          if (divideFlash > 0) {
+            ctx.save();
+            ctx.strokeStyle = `rgba(74, 222, 128, ${divideFlash})`;
+            ctx.lineWidth = 3;
+            ctx.setLineDash([5, 4]);
+            const splits = Math.min(4, Math.max(2, divideCount));
+            for (let s = 1; s < splits; s++) {
+              const sx = endX - panW * 0.45 + (panW * 0.9 * s) / splits;
+              ctx.beginPath();
+              ctx.moveTo(sx, panY - 76);
+              ctx.lineTo(sx, panY + 10);
+              ctx.stroke();
+            }
+            ctx.restore();
+          }
+
+          // Side equation badge below pan
+          const badgeY = panY + 34;
+          const exprText = formatLinearSide(xCoef, cVal);
+          drawRoundRect(ctx, endX - 56, badgeY - 12, 112, 24, 9);
+          ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
+          ctx.fill();
+          ctx.strokeStyle = 'rgba(196, 181, 253, 0.45)';
+          ctx.lineWidth = 1.5;
+          ctx.stroke();
+          ctx.fillStyle = '#fef08a';
+          ctx.font = '900 13px system-ui, sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(exprText, endX, badgeY);
+
+          // Small label "左辺" / "右辺"
+          ctx.fillStyle = '#94a3b8';
+          ctx.font = '700 10px system-ui, sans-serif';
+          ctx.fillText(sideName, endX, badgeY + 20);
+        }
+
+        drawPan(leftEndX, leftEndY, lx, lc, '左辺');
+        drawPan(rightEndX, rightEndY, rx, rc, '右辺');
+
+        // 5. Flying Magic Transposition Orbs
+        for (let i = flyingItems.length - 1; i >= 0; i--) {
+          const fl = flyingItems[i];
+          fl.t += dt / fl.dur;
+          if (fl.t >= 1) {
+            flyingItems.splice(i, 1);
+            continue;
+          }
+          if (fl.t < 0) continue;
+          const t = fl.t;
+          const px = fl.sx + (fl.ex - fl.sx) * t;
+          const arcH = Math.sin(t * Math.PI) * 95;
+          const py = fl.sy + (fl.ey - fl.sy) * t - arcH;
+          const flipped = t >= 0.5;
+          const col = flipped ? fl.toColor : fl.fromColor;
+          const lbl = flipped ? fl.labelTo : fl.labelFrom;
+
+          ctx.save();
+          ctx.shadowColor = col;
+          ctx.shadowBlur = 14;
+          ctx.fillStyle = col;
+          ctx.beginPath();
+          ctx.arc(px, py, fl.isBox ? 14 : 11, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = '#fff';
+          ctx.font = '900 10px system-ui, sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(lbl, px, py);
+          ctx.restore();
+        }
+
+        // 6. Particles
+        for (let i = particles.length - 1; i >= 0; i--) {
+          const pt = particles[i];
+          pt.life -= dt;
+          if (pt.life <= 0) {
+            particles.splice(i, 1);
+            continue;
+          }
+          pt.vy += 240 * dt;
+          pt.x += pt.vx * dt;
+          pt.y += pt.vy * dt;
+          ctx.globalAlpha = Math.max(0, pt.life / pt.maxLife);
+          ctx.fillStyle = pt.color;
+          ctx.beginPath();
+          ctx.arc(pt.x, pt.y, pt.r, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.globalAlpha = 1;
+        }
+
+        // 7. Floating Texts
+        for (let i = floatingTexts.length - 1; i >= 0; i--) {
+          const ft = floatingTexts[i];
+          ft.life -= dt;
+          if (ft.life <= 0) {
+            floatingTexts.splice(i, 1);
+            continue;
+          }
+          ft.y -= 28 * dt;
+          ctx.save();
+          ctx.globalAlpha = Math.max(0, ft.life / ft.maxLife);
+          ctx.font = '900 16px system-ui, sans-serif';
+          ctx.textAlign = 'center';
+          ctx.strokeStyle = '#020617';
+          ctx.lineWidth = 4;
+          ctx.strokeText(ft.text, ft.x, ft.y);
+          ctx.fillStyle = ft.color;
+          ctx.fillText(ft.text, ft.x, ft.y);
+          ctx.restore();
+        }
+
+        ctx.restore();
+      }
+
+      let lastTs = 0;
+      function tick(ts) {
+        if (destroyed) return;
+        const dt = lastTs ? Math.min(0.05, (ts - lastTs) / 1000) : 0.016;
+        lastTs = ts;
+        drawScene(dt);
+        rafId = window.requestAnimationFrame(tick);
+      }
+
+      // Wire UI Events
+      tabBalance.addEventListener('click', () => {
+        setSolveTab('balance');
+        playSfx('move');
+      });
+      tabQuick.addEventListener('click', () => {
+        setSolveTab('quick');
+        playSfx('move');
+      });
+      hintBtn.addEventListener('click', () => {
+        hintBoxEl.classList.toggle('visible');
+        playSfx('move');
+        setBuddyMessage(currentProblem.hint);
+      });
+      nextBtn.addEventListener('click', () => advanceNext());
+      finishBtn.addEventListener('click', () => finishGame());
+      exitBtn.addEventListener('click', () => {
+        if (typeof cbs.onExit === 'function') cbs.onExit();
+      });
+
+      function onKeyDown(e) {
+        if (destroyed) return;
+        const tag = (document.activeElement && document.activeElement.tagName) || '';
+        if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+
+        if (awaitingNext) {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            advanceNext();
+          }
+          return;
+        }
+        if (locked) return;
+
+        if (e.key === 'q' || e.key === 'Q') {
+          e.preventDefault();
+          setSolveTab(solveTab === 'balance' ? 'quick' : 'balance');
+          return;
+        }
+
+        const num = Number(e.key);
+        if (num >= 1 && num <= 4) {
+          e.preventDefault();
+          if (solveTab === 'balance') {
+            const btns = opsGridEl.querySelectorAll('button');
+            if (btns[num - 1] && !btns[num - 1].disabled) btns[num - 1].click();
+          } else {
+            const btns = quickGridEl.querySelectorAll('button');
+            if (btns[num - 1] && !btns[num - 1].disabled) btns[num - 1].click();
+          }
+        }
+      }
+
+      function onResize() {
+        resizeCanvas();
+      }
+
+      window.addEventListener('keydown', onKeyDown);
+      window.addEventListener('resize', onResize);
+
+      resizeCanvas();
+      loadProblem(0);
+      rafId = window.requestAnimationFrame(tick);
+
+      return {
+        destroy() {
+          destroyed = true;
+          if (rafId != null) {
+            window.cancelAnimationFrame(rafId);
+            rafId = null;
+          }
+          activeTimers.forEach((id) => window.clearTimeout(id));
+          activeTimers.clear();
+          window.removeEventListener('keydown', onKeyDown);
+          window.removeEventListener('resize', onResize);
+          container.innerHTML = '';
+        }
+      };
+    }
+  };
+})();
+
+</script>

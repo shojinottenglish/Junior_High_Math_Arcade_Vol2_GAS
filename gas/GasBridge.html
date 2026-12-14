@@ -1,0 +1,973 @@
+<script>
+/**
+ * GasBridge.html
+ * 中学数学ゲームアーケード Vol.2 — GAS Fetchインターセプト＆スプレッドシート同期ブリッジ
+ * ============================================================================
+ * ・window.fetch("/api/...") を透過インターセプトし、全11エンドポイントを0msローカル応答＋
+ *   google.script.run 経由で Googleスプレッドシート（4シート）と自動リアルタイム同期！
+ * ・ローカルプレビュー（preview_local.py）やオフライン環境でも localStorage で完全動作！
+ */
+(function (global) {
+  "use strict";
+
+  var APP_VERSION = "2.0.0-gas";
+  var STORAGE_KEY_PROGRESS = "jma2_gas_progress_v2";
+  var STORAGE_KEY_STUDENT_ID = "jma2_gas_student_key_v2";
+
+  var LEVEL_TITLES = [
+    [1, "アーケード見習い"],
+    [3, "エレベーター操縦士"],
+    [5, "天秤バランサー"],
+    [8, "レーザーシューター"],
+    [12, "同類項クラフター"],
+    [16, "ピタゴラス建築家"],
+    [20, "ダンジョン勇者"],
+    [30, "中学数学アーケード皇帝"]
+  ];
+
+  var RANK_ORDER = { C: 1, B: 2, A: 3, S: 4 };
+  var RANK_COIN_BONUS = { S: 50, A: 30, B: 15, C: 5 };
+  var RANK_XP_BONUS = { S: 60, A: 40, B: 20, C: 10 };
+
+  var syncState = {
+    mode: isGasRuntime() ? "gas" : "local", // "gas" | "local"
+    status: isGasRuntime() ? "ready" : "local", // "ready" | "syncing" | "ok" | "error" | "local"
+    spreadsheetName: "",
+    lastSyncedAt: "",
+    lastError: "",
+    hydratedFromCloud: false
+  };
+  var syncListeners = [];
+  var cloudHydrationPromise = null;
+
+  function isGasRuntime() {
+    try {
+      return Boolean(global.google && global.google.script && global.google.script.run);
+    } catch (_err) {
+      return false;
+    }
+  }
+
+  function emitSyncStatus(patch) {
+    if (patch && typeof patch === "object") {
+      Object.assign(syncState, patch);
+    }
+    var snapshot = Object.assign({}, syncState);
+    for (var i = 0; i < syncListeners.length; i++) {
+      try {
+        syncListeners[i](snapshot);
+      } catch (_err) {}
+    }
+  }
+
+  function callGasServer(methodName, args) {
+    return new Promise(function (resolve, reject) {
+      if (!isGasRuntime()) {
+        resolve({ ok: false, offline: true });
+        return;
+      }
+      try {
+        var runner = global.google.script.run
+          .withSuccessHandler(function (res) {
+            resolve(res || { ok: true });
+          })
+          .withFailureHandler(function (err) {
+            reject(err || new Error("GAS server error"));
+          });
+        runner[methodName].apply(runner, args || []);
+      } catch (err) {
+        reject(err);
+      }
+    });
+  }
+
+  // ==========================================================================
+  // Storage & Date Helpers
+  // ==========================================================================
+  function getLocalStorageSafe() {
+    try {
+      return global.localStorage || null;
+    } catch (_err) {
+      return null;
+    }
+  }
+
+  function todayStr() {
+    var d = new Date();
+    var y = d.getFullYear();
+    var m = String(d.getMonth() + 1).padStart(2, "0");
+    var day = String(d.getDate()).padStart(2, "0");
+    return y + "-" + m + "-" + day;
+  }
+
+  function yesterdayStr() {
+    var d = new Date(Date.now() - 86400000);
+    var y = d.getFullYear();
+    var m = String(d.getMonth() + 1).padStart(2, "0");
+    var day = String(d.getDate()).padStart(2, "0");
+    return y + "-" + m + "-" + day;
+  }
+
+  function nowIso() {
+    var d = new Date();
+    var pad = function (n) { return String(n).padStart(2, "0"); };
+    return (
+      d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()) +
+      " " + pad(d.getHours()) + ":" + pad(d.getMinutes()) + ":" + pad(d.getSeconds())
+    );
+  }
+
+  function shortRandHex(len) {
+    var out = "";
+    while (out.length < len) {
+      out += Math.floor(Math.random() * 0xffffffff).toString(16).padStart(8, "0");
+    }
+    return out.slice(0, len);
+  }
+
+  function getStudentKey() {
+    var ls = getLocalStorageSafe();
+    if (ls) {
+      var existing = ls.getItem(STORAGE_KEY_STUDENT_ID);
+      if (existing && existing.trim()) return existing.trim();
+      var created = "stu_" + shortRandHex(8);
+      try { ls.setItem(STORAGE_KEY_STUDENT_ID, created); } catch (_e) {}
+      return created;
+    }
+    if (!global.__jma2MemStudentKey) {
+      global.__jma2MemStudentKey = "stu_" + shortRandHex(8);
+    }
+    return global.__jma2MemStudentKey;
+  }
+
+  // ==========================================================================
+  // Progress Model (100% Parity with Python app.py + class_name extension)
+  // ==========================================================================
+  function levelInfo(xp) {
+    var xpVal = Math.max(0, Math.trunc(Number(xp) || 0));
+    var level = 1 + Math.floor(xpVal / 120);
+    var xpInLevel = xpVal % 120;
+    var xpForNext = 120;
+    var title = LEVEL_TITLES[0][1];
+    for (var i = 0; i < LEVEL_TITLES.length; i++) {
+      if (level >= LEVEL_TITLES[i][0]) title = LEVEL_TITLES[i][1];
+    }
+    return { level: level, title: title, xpInLevel: xpInLevel, xpForNext: xpForNext };
+  }
+
+  function overallRank(prog) {
+    var bests = prog.game_best_scores || {};
+    var sCount = 0;
+    var aPlus = 0;
+    Object.keys(bests).forEach(function (k) {
+      var v = bests[k];
+      if (v && typeof v === "object") {
+        if (v.best_rank === "S") sCount += 1;
+        if (v.best_rank === "S" || v.best_rank === "A") aPlus += 1;
+      }
+    });
+    var plays = Number((prog.totals && prog.totals.games_played) || 0);
+    if (sCount >= 4) return "S";
+    if (aPlus >= 3 || sCount >= 2) return "A";
+    if (plays >= 2) return "B";
+    return "C";
+  }
+
+  function defaultProgress() {
+    return {
+      version: 2,
+      coins: 0,
+      xp: 0,
+      level: 1,
+      streak: { current: 0, best: 0, last_date: "" },
+      game_best_scores: {},
+      unlocked_chars: [],
+      active_avatar: "",
+      revenge_bank: [],
+      leaderboard: [],
+      totals: {
+        games_played: 0,
+        total_correct: 0,
+        total_answered: 0,
+        best_combo: 0,
+        revenge_conquered: 0
+      },
+      settings: {
+        class_name: "1年A組",
+        player_name: "チャレンジャー",
+        theme: "light",
+        mute: false
+      },
+      updated_at: nowIso()
+    };
+  }
+
+  function mergeDefaults(raw) {
+    var base = defaultProgress();
+    if (!raw || typeof raw !== "object") return base;
+    ["coins", "xp", "level", "active_avatar", "updated_at"].forEach(function (k) {
+      if (raw[k] !== undefined && raw[k] !== null) base[k] = raw[k];
+    });
+    if (raw.streak && typeof raw.streak === "object") {
+      Object.assign(base.streak, raw.streak);
+    }
+    if (raw.game_best_scores && typeof raw.game_best_scores === "object") {
+      base.game_best_scores = raw.game_best_scores;
+    }
+    if (Array.isArray(raw.unlocked_chars)) {
+      var seen = new Set();
+      var cleaned = [];
+      for (var i = 0; i < raw.unlocked_chars.length; i++) {
+        var cid = String(raw.unlocked_chars[i]);
+        if (!seen.has(cid) && global.ArcadeEngine && global.ArcadeEngine.getCharacterById(cid)) {
+          seen.add(cid);
+          cleaned.push(cid);
+        }
+      }
+      base.unlocked_chars = cleaned;
+    }
+    if (Array.isArray(raw.revenge_bank)) {
+      base.revenge_bank = raw.revenge_bank.slice(0, 200);
+    }
+    if (Array.isArray(raw.leaderboard)) {
+      base.leaderboard = raw.leaderboard.slice(0, 200);
+    }
+    if (raw.totals && typeof raw.totals === "object") {
+      Object.assign(base.totals, raw.totals);
+    }
+    if (raw.settings && typeof raw.settings === "object") {
+      Object.assign(base.settings, raw.settings);
+    }
+    return base;
+  }
+
+  var memProgressCache = null;
+
+  function loadProgressLocal() {
+    var ls = getLocalStorageSafe();
+    if (ls) {
+      try {
+        var raw = ls.getItem(STORAGE_KEY_PROGRESS);
+        if (raw) {
+          memProgressCache = mergeDefaults(JSON.parse(raw));
+          return memProgressCache;
+        }
+      } catch (_err) {}
+    }
+    if (!memProgressCache) memProgressCache = defaultProgress();
+    return memProgressCache;
+  }
+
+  function saveProgressLocal(prog) {
+    prog.updated_at = nowIso();
+    prog.level = levelInfo(prog.xp).level;
+    memProgressCache = prog;
+    var ls = getLocalStorageSafe();
+    if (ls) {
+      try {
+        ls.setItem(STORAGE_KEY_PROGRESS, JSON.stringify(prog));
+      } catch (_err) {}
+    }
+  }
+
+  function touchStreak(prog) {
+    var today = todayStr();
+    if (!prog.streak || typeof prog.streak !== "object") {
+      prog.streak = { current: 0, best: 0, last_date: "" };
+    }
+    var last = String(prog.streak.last_date || "");
+    if (last === today) {
+      if (Number(prog.streak.current || 0) < 1) prog.streak.current = 1;
+    } else {
+      if (last === yesterdayStr()) {
+        prog.streak.current = Number(prog.streak.current || 0) + 1;
+      } else {
+        prog.streak.current = 1;
+      }
+      prog.streak.last_date = today;
+    }
+    prog.streak.best = Math.max(Number(prog.streak.best || 0), Number(prog.streak.current || 0));
+  }
+
+  function enrichProgress(prog) {
+    var out = JSON.parse(JSON.stringify(prog));
+    var lv = levelInfo(out.xp);
+    out.level = lv.level;
+    out.level_title = lv.title;
+    out.xp_in_level = lv.xpInLevel;
+    out.xp_for_next = lv.xpForNext;
+    out.rank = overallRank(out);
+    var activeId = String(out.active_avatar || "");
+    out.active_avatar_info = global.ArcadeEngine ? global.ArcadeEngine.getCharacterById(activeId) : null;
+    out.revenge_unresolved_count = (out.revenge_bank || []).filter(function (m) { return !m.resolved; }).length;
+    out.student_key = getStudentKey();
+    out.ok = true;
+    return out;
+  }
+
+  function buildPlayerSummary(prog) {
+    var stg = prog.settings || {};
+    var totals = prog.totals || {};
+    var streak = prog.streak || {};
+    var avInfo = global.ArcadeEngine && prog.active_avatar
+      ? global.ArcadeEngine.getCharacterById(prog.active_avatar)
+      : null;
+    var avIcon = avInfo ? avInfo.icon : "🫧";
+    var avLabel = avInfo ? (avInfo.icon + " " + avInfo.name) : "🫧 ゼロの精霊";
+    return {
+      class_name: String(stg.class_name || "1年A組").trim() || "1年A組",
+      player_name: String(stg.player_name || "チャレンジャー").trim() || "チャレンジャー",
+      coins: Number(prog.coins || 0),
+      level: levelInfo(prog.xp).level,
+      xp: Number(prog.xp || 0),
+      streak: Number(streak.current || 0),
+      unlocked_count: Array.isArray(prog.unlocked_chars) ? prog.unlocked_chars.length : 0,
+      avatar_id: String(prog.active_avatar || ""),
+      avatar_icon: avIcon,
+      avatar_label: avLabel,
+      games_played: Number(totals.games_played || 0)
+    };
+  }
+
+  function computeRunRank(correctCount, totalCount) {
+    if (totalCount <= 0) return { rank: "C", accuracy: 0 };
+    var acc = Math.max(0, Math.min(1, correctCount / totalCount));
+    if (acc >= 0.90) return { rank: "S", accuracy: acc };
+    if (acc >= 0.75) return { rank: "A", accuracy: acc };
+    if (acc >= 0.55) return { rank: "B", accuracy: acc };
+    return { rank: "C", accuracy: acc };
+  }
+
+  function buildLocalLeaderboardPayload(prog, gameFilter) {
+    var board = Array.isArray(prog.leaderboard) ? prog.leaderboard.slice() : [];
+    board.sort(function (a, b) {
+      if (Number(b.score || 0) !== Number(a.score || 0)) return Number(b.score || 0) - Number(a.score || 0);
+      if (Number(b.accuracy || 0) !== Number(a.accuracy || 0)) return Number(b.accuracy || 0) - Number(a.accuracy || 0);
+      return String(b.date || "").localeCompare(String(a.date || ""));
+    });
+
+    var byGame = {};
+    var gIds = global.ArcadeEngine ? global.ArcadeEngine.GAME_IDS : [];
+    gIds.forEach(function (gid) { byGame[gid] = []; });
+    board.forEach(function (ent) {
+      var gid = String(ent.game_id || "");
+      if (byGame[gid] && byGame[gid].length < 25) byGame[gid].push(ent);
+    });
+
+    var overall = board.slice(0, 30);
+    var entries = (gameFilter && byGame[gameFilter]) ? byGame[gameFilter] : overall;
+    return {
+      ok: true,
+      cloud_synced: false,
+      updated_at: nowIso(),
+      total_records: board.length,
+      overall: overall,
+      by_game: byGame,
+      entries: entries,
+      game_id: gameFilter || "all"
+    };
+  }
+
+  // ==========================================================================
+  // Cloud Hydration & Background Sync Helpers
+  // ==========================================================================
+  function hydrateFromCloudOnce() {
+    if (!isGasRuntime() || syncState.hydratedFromCloud) {
+      return Promise.resolve();
+    }
+    if (cloudHydrationPromise) return cloudHydrationPromise;
+
+    emitSyncStatus({ status: "syncing" });
+    cloudHydrationPromise = callGasServer("gasLoadPlayer", [getStudentKey()])
+      .then(function (resp) {
+        syncState.hydratedFromCloud = true;
+        if (resp && resp.ok) {
+          if (resp.found && resp.fullProgressJson) {
+            try {
+              var cloudProg = mergeDefaults(JSON.parse(resp.fullProgressJson));
+              var localProg = loadProgressLocal();
+              // Prefer cloud progress if it has more XP or plays, or local is brand-new
+              var localPlays = Number((localProg.totals && localProg.totals.games_played) || 0);
+              var cloudPlays = Number((cloudProg.totals && cloudProg.totals.games_played) || 0);
+              if (cloudPlays >= localPlays && Number(cloudProg.xp || 0) >= Number(localProg.xp || 0)) {
+                saveProgressLocal(cloudProg);
+              }
+            } catch (_parseErr) {}
+          }
+          emitSyncStatus({
+            status: "ok",
+            spreadsheetName: resp.spreadsheetName || syncState.spreadsheetName,
+            lastSyncedAt: nowIso(),
+            lastError: ""
+          });
+        } else {
+          emitSyncStatus({ status: "error", lastError: (resp && resp.error) || "同期失敗" });
+        }
+      })
+      .catch(function (err) {
+        syncState.hydratedFromCloud = true;
+        emitSyncStatus({ status: "error", lastError: String(err && err.message ? err.message : err) });
+      });
+
+    return cloudHydrationPromise;
+  }
+
+  function syncPlayerStateInBackground(prog) {
+    if (!isGasRuntime()) return;
+    emitSyncStatus({ status: "syncing" });
+    var key = getStudentKey();
+    var summary = buildPlayerSummary(prog);
+    var jsonStr = JSON.stringify(prog);
+    callGasServer("gasSavePlayerState", [key, summary, jsonStr])
+      .then(function (res) {
+        if (res && res.ok) {
+          emitSyncStatus({
+            status: "ok",
+            spreadsheetName: res.spreadsheetName || syncState.spreadsheetName,
+            lastSyncedAt: res.savedAt || nowIso(),
+            lastError: ""
+          });
+        } else {
+          emitSyncStatus({ status: "error", lastError: (res && res.error) || "保存エラー" });
+        }
+      })
+      .catch(function (err) {
+        emitSyncStatus({ status: "error", lastError: String(err && err.message ? err.message : err) });
+      });
+  }
+
+  // ==========================================================================
+  // Virtual REST API Router (11 Endpoints)
+  // ==========================================================================
+  function makeJsonResponse(status, obj) {
+    var bodyStr = JSON.stringify(obj);
+    return {
+      ok: status >= 200 && status < 300,
+      status: status,
+      statusText: status === 200 ? "OK" : "Error",
+      headers: {
+        get: function (name) {
+          if (String(name || "").toLowerCase() === "content-type") {
+            return "application/json; charset=utf-8";
+          }
+          return null;
+        }
+      },
+      text: function () { return Promise.resolve(bodyStr); },
+      json: function () { return Promise.resolve(obj); }
+    };
+  }
+
+  function parseQuery(search) {
+    var out = {};
+    if (!search) return out;
+    var q = search.charAt(0) === "?" ? search.slice(1) : search;
+    q.split("&").forEach(function (pair) {
+      if (!pair) return;
+      var eq = pair.indexOf("=");
+      var k = eq >= 0 ? pair.slice(0, eq) : pair;
+      var v = eq >= 0 ? pair.slice(eq + 1) : "";
+      out[decodeURIComponent(k.replace(/\+/g, " "))] = decodeURIComponent(v.replace(/\+/g, " "));
+    });
+    return out;
+  }
+
+  async function handleVirtualApi(urlStr, options) {
+    var engine = global.ArcadeEngine;
+    if (!engine) {
+      return makeJsonResponse(500, { ok: false, error: "ArcadeEngine is not loaded" });
+    }
+
+    var opts = options || {};
+    var method = String(opts.method || "GET").toUpperCase();
+    var qIdx = urlStr.indexOf("?");
+    var path = qIdx >= 0 ? urlStr.slice(0, qIdx) : urlStr;
+    var query = qIdx >= 0 ? parseQuery(urlStr.slice(qIdx)) : {};
+    var body = {};
+    if (opts.body && typeof opts.body === "string") {
+      try { body = JSON.parse(opts.body); } catch (_e) { body = {}; }
+    } else if (opts.body && typeof opts.body === "object") {
+      body = opts.body;
+    }
+
+    // 1. GET /api/health
+    if (method === "GET" && path === "/api/health") {
+      return makeJsonResponse(200, {
+        ok: true,
+        version: APP_VERSION,
+        edition: "arcade_vol2_gas",
+        games_count: engine.GAME_IDS.length,
+        gacha_count: engine.getCatalog().length,
+        gas_mode: isGasRuntime(),
+        sync_status: syncState.status
+      });
+    }
+
+    // 2. GET /api/games
+    if (method === "GET" && path === "/api/games") {
+      var games = engine.getGamesCatalog();
+      return makeJsonResponse(200, { ok: true, games: games, count: games.length });
+    }
+
+    // 3. GET /api/game/pack
+    if (method === "GET" && path === "/api/game/pack") {
+      var gameId = String(query.game_id || "").trim();
+      var lv = Math.max(0, Math.min(3, parseInt(query.level || "1", 10) || 0));
+      if (query.level === undefined || query.level === "") lv = 1;
+      var cnt = Math.max(1, Math.min(50, parseInt(query.count || "10", 10) || 10));
+      if (engine.GAME_IDS.indexOf(gameId) === -1) {
+        return makeJsonResponse(404, { ok: false, error: "Unknown game_id: " + gameId });
+      }
+      var problems = engine.generateGamePack(gameId, lv, cnt);
+      var miniLesson = engine.getMiniLesson(gameId, lv);
+      return makeJsonResponse(200, {
+        ok: true,
+        game_id: gameId,
+        level: lv,
+        mini_lesson: miniLesson,
+        problems: problems,
+        count: problems.length
+      });
+    }
+
+    // 4. GET /api/progress
+    if (method === "GET" && path === "/api/progress") {
+      await hydrateFromCloudOnce();
+      var prog = loadProgressLocal();
+      return makeJsonResponse(200, enrichProgress(prog));
+    }
+
+    // 5. POST /api/progress/result
+    if (method === "POST" && path === "/api/progress/result") {
+      var rGameId = String(body.game_id || "").trim();
+      if (engine.GAME_IDS.indexOf(rGameId) === -1) {
+        return makeJsonResponse(400, { ok: false, error: "Invalid game_id: " + rGameId });
+      }
+      var rLevel = Math.max(0, Math.min(3, Math.trunc(Number(body.level != null ? body.level : 1))));
+      var rMode = String(body.mode || "challenge").trim();
+      if (["challenge", "endless", "revenge"].indexOf(rMode) === -1) rMode = "challenge";
+      var score = Math.max(0, Math.trunc(Number(body.score || 0)));
+      var maxCombo = Math.max(0, Math.trunc(Number(body.max_combo || 0)));
+      var correctCount = Math.max(0, Math.trunc(Number(body.correct_count || 0)));
+      var totalCount = Math.max(correctCount, Math.trunc(Number(body.total_count || 0)));
+      var mistakesIn = Array.isArray(body.mistakes) ? body.mistakes : [];
+
+      var runEval = computeRunRank(correctCount, totalCount);
+      var rank = runEval.rank;
+      var accuracy = runEval.accuracy;
+
+      var progR = loadProgressLocal();
+      var prevLevelNum = levelInfo(progR.xp).level;
+
+      if (!progR.game_best_scores) progR.game_best_scores = {};
+      if (!progR.game_best_scores[rGameId]) {
+        progR.game_best_scores[rGameId] = {
+          best_score: 0, best_rank: "C", best_combo: 0, plays: 0, by_level: {}
+        };
+      }
+      var gRec = progR.game_best_scores[rGameId];
+      if (!gRec.by_level) gRec.by_level = {};
+      var lvKey = String(rLevel);
+      var firstClearBonus = !(lvKey in gRec.by_level) && correctCount > 0;
+
+      var comboCoins = Math.min(50, maxCombo * 5);
+      var comboXp = Math.min(40, maxCombo * 4);
+      var coinsEarned = correctCount * 10 + RANK_COIN_BONUS[rank] + comboCoins + (firstClearBonus ? 30 : 0);
+      var xpEarned = correctCount * 15 + RANK_XP_BONUS[rank] + comboXp + (firstClearBonus ? 25 : 0);
+
+      progR.coins = Number(progR.coins || 0) + coinsEarned;
+      progR.xp = Number(progR.xp || 0) + xpEarned;
+      touchStreak(progR);
+
+      if (!progR.totals) progR.totals = { games_played: 0, total_correct: 0, total_answered: 0, best_combo: 0, revenge_conquered: 0 };
+      progR.totals.games_played = Number(progR.totals.games_played || 0) + 1;
+      progR.totals.total_correct = Number(progR.totals.total_correct || 0) + correctCount;
+      progR.totals.total_answered = Number(progR.totals.total_answered || 0) + totalCount;
+      progR.totals.best_combo = Math.max(Number(progR.totals.best_combo || 0), maxCombo);
+
+      var isNewBest = score > Number(gRec.best_score || 0);
+      if (isNewBest) gRec.best_score = score;
+      if ((RANK_ORDER[rank] || 0) > (RANK_ORDER[gRec.best_rank] || 0)) gRec.best_rank = rank;
+      gRec.best_combo = Math.max(Number(gRec.best_combo || 0), maxCombo);
+      gRec.plays = Number(gRec.plays || 0) + 1;
+      gRec.last_played = nowIso();
+
+      if (!gRec.by_level[lvKey]) gRec.by_level[lvKey] = { best_score: 0, best_rank: "C", plays: 0 };
+      var lvRec = gRec.by_level[lvKey];
+      if (score > Number(lvRec.best_score || 0)) lvRec.best_score = score;
+      if ((RANK_ORDER[rank] || 0) > (RANK_ORDER[lvRec.best_rank] || 0)) lvRec.best_rank = rank;
+      lvRec.plays = Number(lvRec.plays || 0) + 1;
+
+      // Register mistakes into revenge_bank
+      if (!Array.isArray(progR.revenge_bank)) progR.revenge_bank = [];
+      var addedMistakes = 0;
+      var newMistakesForSheet = [];
+      for (var mi = 0; mi < mistakesIn.length; mi++) {
+        var m = mistakesIn[mi];
+        if (!m || typeof m !== "object") continue;
+        var mPrompt = String(m.prompt || "").trim();
+        var mExpected = String(m.expected || "").trim();
+        if (!mPrompt) continue;
+        var isDup = progR.revenge_bank.some(function (ex) {
+          return !ex.resolved && ex.prompt === mPrompt && ex.expected === mExpected;
+        });
+        if (!isDup) {
+          var revEntry = {
+            id: "rev_" + shortRandHex(10),
+            game_id: rGameId,
+            level: rLevel,
+            topic: String(m.topic || ""),
+            prompt: mPrompt,
+            expected: mExpected,
+            user_answer: String(m.user_answer || ""),
+            hint: String(m.hint || ""),
+            explanation: String(m.explanation || ""),
+            created_at: nowIso(),
+            resolved: false
+          };
+          progR.revenge_bank.unshift(revEntry);
+          newMistakesForSheet.push(revEntry);
+          addedMistakes += 1;
+        }
+      }
+      progR.revenge_bank = progR.revenge_bank.slice(0, 200);
+
+      // Record on local leaderboard
+      var playerName = String(body.player_name || (progR.settings && progR.settings.player_name) || "チャレンジャー").trim().slice(0, 24) || "チャレンジャー";
+      var className = String(body.class_name || (progR.settings && progR.settings.class_name) || "1年A組").trim().slice(0, 24) || "1年A組";
+      var avInfoR = progR.active_avatar ? engine.getCharacterById(progR.active_avatar) : null;
+      var avIconR = avInfoR ? avInfoR.icon : "🫧";
+      if (!Array.isArray(progR.leaderboard)) progR.leaderboard = [];
+      progR.leaderboard.push({
+        id: "lb_" + shortRandHex(8),
+        student_key: getStudentKey(),
+        class_name: className,
+        player_name: playerName,
+        avatar: String(progR.active_avatar || ""),
+        avatar_icon: avIconR,
+        game_id: rGameId,
+        level: rLevel,
+        mode: rMode,
+        score: score,
+        rank: rank,
+        accuracy: Math.round(accuracy * 1000) / 10,
+        max_combo: maxCombo,
+        correct_count: correctCount,
+        total_count: totalCount,
+        date: nowIso()
+      });
+      progR.leaderboard.sort(function (a, b) {
+        if (b.score !== a.score) return b.score - a.score;
+        if (b.accuracy !== a.accuracy) return b.accuracy - a.accuracy;
+        return String(b.date).localeCompare(String(a.date));
+      });
+      progR.leaderboard = progR.leaderboard.slice(0, 200);
+
+      var newLevelNum = levelInfo(progR.xp).level;
+      var leveledUp = newLevelNum > prevLevelNum;
+      saveProgressLocal(progR);
+      var enrichedR = enrichProgress(progR);
+
+      // Sync to Google Spreadsheet (non-blocking for instant result screen)
+      if (isGasRuntime()) {
+        emitSyncStatus({ status: "syncing" });
+        var resultPayloadForGas = {
+          game_id: rGameId,
+          level: rLevel,
+          mode: rMode,
+          score: score,
+          rank: rank,
+          accuracy: Math.round(accuracy * 1000) / 10,
+          max_combo: maxCombo,
+          correct_count: correctCount,
+          total_count: totalCount,
+          coins_earned: coinsEarned,
+          xp_earned: xpEarned,
+          class_name: className,
+          player_name: playerName,
+          avatar: String(progR.active_avatar || ""),
+          avatar_icon: avIconR,
+          mistakes: newMistakesForSheet
+        };
+        callGasServer("gasSaveResult", [
+          getStudentKey(),
+          buildPlayerSummary(progR),
+          resultPayloadForGas,
+          JSON.stringify(progR)
+        ]).then(function (gres) {
+          if (gres && gres.ok) {
+            emitSyncStatus({
+              status: "ok",
+              spreadsheetName: gres.spreadsheetName || syncState.spreadsheetName,
+              lastSyncedAt: gres.savedAt || nowIso(),
+              lastError: ""
+            });
+          } else {
+            emitSyncStatus({ status: "error", lastError: (gres && gres.error) || "記録エラー" });
+          }
+        }).catch(function (err) {
+          emitSyncStatus({ status: "error", lastError: String(err && err.message ? err.message : err) });
+        });
+      }
+
+      return makeJsonResponse(200, {
+        ok: true,
+        game_id: rGameId,
+        level: rLevel,
+        mode: rMode,
+        score: score,
+        rank: rank,
+        accuracy: Math.round(accuracy * 1000) / 10,
+        coins_earned: coinsEarned,
+        xp_earned: xpEarned,
+        first_clear_bonus: firstClearBonus,
+        is_new_best: isNewBest,
+        added_mistakes: addedMistakes,
+        leveled_up: leveledUp,
+        coins: enrichedR.coins,
+        xp: enrichedR.xp,
+        player_level: enrichedR.level,
+        progress: enrichedR
+      });
+    }
+
+    // 6. POST /api/progress/revenge/resolve
+    if (method === "POST" && path === "/api/progress/revenge/resolve") {
+      var mid = String(body.id || body.mistake_id || "").trim();
+      if (!mid) return makeJsonResponse(400, { ok: false, error: "id is required" });
+
+      var progV = loadProgressLocal();
+      var target = (progV.revenge_bank || []).find(function (item) { return item.id === mid; });
+      if (!target) return makeJsonResponse(404, { ok: false, error: "Revenge entry not found: " + mid });
+
+      var alreadyResolved = Boolean(target.resolved);
+      var cEarned = 0;
+      var xEarned = 0;
+      if (!alreadyResolved) {
+        target.resolved = true;
+        target.resolved_at = nowIso();
+        cEarned = 20;
+        xEarned = 25;
+        progV.coins = Number(progV.coins || 0) + cEarned;
+        progV.xp = Number(progV.xp || 0) + xEarned;
+        if (!progV.totals) progV.totals = {};
+        progV.totals.revenge_conquered = Number(progV.totals.revenge_conquered || 0) + 1;
+        touchStreak(progV);
+        saveProgressLocal(progV);
+
+        if (isGasRuntime()) {
+          emitSyncStatus({ status: "syncing" });
+          callGasServer("gasResolveRevenge", [getStudentKey(), mid, JSON.stringify(progV)])
+            .then(function (res) {
+              if (res && res.ok) {
+                emitSyncStatus({ status: "ok", lastSyncedAt: res.savedAt || nowIso(), lastError: "" });
+              } else {
+                emitSyncStatus({ status: "error", lastError: (res && res.error) || "リベンジ同期エラー" });
+              }
+            })
+            .catch(function (err) {
+              emitSyncStatus({ status: "error", lastError: String(err && err.message ? err.message : err) });
+            });
+        }
+      }
+
+      var enrichedV = enrichProgress(progV);
+      return makeJsonResponse(200, {
+        ok: true,
+        id: mid,
+        already_resolved: alreadyResolved,
+        coins_earned: cEarned,
+        xp_earned: xEarned,
+        coins: enrichedV.coins,
+        revenge_bank: enrichedV.revenge_bank,
+        progress: enrichedV
+      });
+    }
+
+    // 7. POST /api/progress/settings
+    if (method === "POST" && path === "/api/progress/settings") {
+      var progS = loadProgressLocal();
+      if (!progS.settings) progS.settings = {};
+
+      if (typeof body.player_name === "string") {
+        progS.settings.player_name = body.player_name.trim().slice(0, 24) || "チャレンジャー";
+      } else if (typeof body.student_name === "string") {
+        progS.settings.player_name = body.student_name.trim().slice(0, 24) || "チャレンジャー";
+      }
+
+      if (typeof body.class_name === "string") {
+        progS.settings.class_name = body.class_name.trim().slice(0, 20) || "1年A組";
+      }
+
+      if (body.theme === "light" || body.theme === "dark") {
+        progS.settings.theme = body.theme;
+      }
+
+      if ("mute" in body) {
+        progS.settings.mute = Boolean(body.mute);
+      }
+
+      if ("active_avatar" in body) {
+        var av = String(body.active_avatar || "").trim();
+        if (av === "") {
+          progS.active_avatar = "";
+        } else if ((progS.unlocked_chars || []).indexOf(av) >= 0) {
+          progS.active_avatar = av;
+        } else {
+          return makeJsonResponse(400, { ok: false, error: "未所持のキャラクターは装備できません。" });
+        }
+      }
+
+      saveProgressLocal(progS);
+      syncPlayerStateInBackground(progS);
+      var enrichedS = enrichProgress(progS);
+      return makeJsonResponse(200, {
+        ok: true,
+        settings: enrichedS.settings,
+        active_avatar: enrichedS.active_avatar,
+        active_avatar_info: enrichedS.active_avatar_info,
+        progress: enrichedS
+      });
+    }
+
+    // 8. POST /api/progress/reset
+    if (method === "POST" && path === "/api/progress/reset") {
+      var prevSettings = loadProgressLocal().settings || {};
+      var fresh = defaultProgress();
+      if (prevSettings.class_name) fresh.settings.class_name = prevSettings.class_name;
+      if (prevSettings.player_name) fresh.settings.player_name = prevSettings.player_name;
+      saveProgressLocal(fresh);
+      syncPlayerStateInBackground(fresh);
+      return makeJsonResponse(200, { ok: true, progress: enrichProgress(fresh) });
+    }
+
+    // 9. GET /api/gacha/catalog
+    if (method === "GET" && path === "/api/gacha/catalog") {
+      var progG = loadProgressLocal();
+      var catalog = engine.getCatalog();
+      var owned = Array.isArray(progG.unlocked_chars) ? progG.unlocked_chars.slice() : [];
+      return makeJsonResponse(200, {
+        ok: true,
+        characters: catalog,
+        total: catalog.length,
+        owned_ids: owned,
+        owned_count: owned.length,
+        coins: Number(progG.coins || 0),
+        cost: engine.GACHA_COST,
+        refund: engine.DUPLICATE_REFUND,
+        active_avatar: String(progG.active_avatar || "")
+      });
+    }
+
+    // 10. POST /api/gacha/pull
+    if (method === "POST" && path === "/api/gacha/pull") {
+      var progP = loadProgressLocal();
+      var coins = Number(progP.coins || 0);
+      if (coins < engine.GACHA_COST) {
+        return makeJsonResponse(400, {
+          ok: false,
+          error: "コインが足りません（" + engine.GACHA_COST + "コイン必要、現在 " + coins + " コイン）",
+          coins: coins,
+          cost: engine.GACHA_COST
+        });
+      }
+      var ownedList = Array.isArray(progP.unlocked_chars) ? progP.unlocked_chars.slice() : [];
+      var draw = engine.pullGacha(ownedList);
+      progP.coins = coins - engine.GACHA_COST + draw.refund_coins;
+      if (draw.is_new) {
+        ownedList.push(draw.character.id);
+        progP.unlocked_chars = ownedList;
+        if (!progP.active_avatar) {
+          progP.active_avatar = draw.character.id;
+        }
+      }
+      saveProgressLocal(progP);
+      syncPlayerStateInBackground(progP);
+      var enrichedP = enrichProgress(progP);
+      return makeJsonResponse(200, {
+        ok: true,
+        character: draw.character,
+        is_new: draw.is_new,
+        refund_coins: draw.refund_coins,
+        coins: enrichedP.coins,
+        owned_ids: enrichedP.unlocked_chars,
+        owned_count: enrichedP.unlocked_chars.length,
+        active_avatar: enrichedP.active_avatar,
+        progress: enrichedP
+      });
+    }
+
+    // 11. GET /api/leaderboard (Cloud-first in GAS, Local fallback offline!)
+    if (method === "GET" && path === "/api/leaderboard") {
+      var gameFilter = String(query.game_id || "").trim();
+      if (!gameFilter || gameFilter === "all" || engine.GAME_IDS.indexOf(gameFilter) === -1) {
+        gameFilter = null;
+      }
+
+      if (isGasRuntime()) {
+        emitSyncStatus({ status: "syncing" });
+        try {
+          var cloudLb = await callGasServer("gasGetClassLeaderboard", []);
+          if (cloudLb && cloudLb.ok) {
+            emitSyncStatus({
+              status: "ok",
+              spreadsheetName: cloudLb.spreadsheet_name || syncState.spreadsheetName,
+              lastSyncedAt: cloudLb.updated_at || nowIso(),
+              lastError: ""
+            });
+            var entries = gameFilter && cloudLb.by_game && cloudLb.by_game[gameFilter]
+              ? cloudLb.by_game[gameFilter]
+              : (cloudLb.overall || []);
+            return makeJsonResponse(200, Object.assign({}, cloudLb, {
+              entries: entries,
+              game_id: gameFilter || "all"
+            }));
+          }
+        } catch (err) {
+          emitSyncStatus({ status: "error", lastError: String(err && err.message ? err.message : err) });
+        }
+      }
+
+      return makeJsonResponse(200, buildLocalLeaderboardPayload(loadProgressLocal(), gameFilter));
+    }
+
+    return makeJsonResponse(404, { ok: false, error: "Unknown API endpoint: " + path });
+  }
+
+  // ==========================================================================
+  // Transparent window.fetch Interception
+  // ==========================================================================
+  var originalFetch = typeof global.fetch === "function" ? global.fetch.bind(global) : null;
+
+  global.fetch = function (input, init) {
+    var urlStr = typeof input === "string"
+      ? input
+      : (input && typeof input.url === "string" ? input.url : "");
+
+    // Normalize relative or full-origin /api/... URLs
+    var apiIdx = urlStr.indexOf("/api/");
+    if (apiIdx === 0 || (apiIdx > 0 && /^https?:\/\//i.test(urlStr))) {
+      var apiPath = urlStr.slice(apiIdx);
+      return handleVirtualApi(apiPath, init);
+    }
+
+    if (originalFetch) {
+      return originalFetch(input, init);
+    }
+    return Promise.reject(new Error("Unsupported fetch URL in GAS mode: " + urlStr));
+  };
+
+  global.GasBridge = {
+    isGasEnv: isGasRuntime,
+    getStudentKey: getStudentKey,
+    getSyncStatus: function () { return Object.assign({}, syncState); },
+    onSyncStatusChange: function (fn) {
+      if (typeof fn === "function") {
+        syncListeners.push(fn);
+        try { fn(Object.assign({}, syncState)); } catch (_e) {}
+      }
+    },
+    handleVirtualApi: handleVirtualApi
+  };
+})(typeof window !== "undefined" ? window : globalThis);
+</script>
