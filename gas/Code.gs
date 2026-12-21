@@ -1,9 +1,9 @@
 /**
- * 中学数学ゲームアーケード Vol.2 — Google Apps Script サーバーサイド (Code.gs)
+ * 中学数学ゲームアーケード Vol.2.5 — Google Apps Script サーバーサイド (Code.gs)
  * ============================================================================
- * ・6大オリジナル数学ゲーム × Lv.0〜Lv.3 / 24体キャラガチャ / リベンジ道場
+ * ・厳選10大オリジナル数学ゲーム × Lv.0〜Lv.3 / 全22章単元マップ / 24体キャラガチャ / リベンジ道場
  * ・Googleスプレッドシート自動初期化＆4シート構成でクラス全員のリアルタイム集計
- *   1. クラスランキング  : 全員のハイスコアをChromebook間でリアルタイム共有
+ *   1. クラスランキング  : 全員のハイスコアをChromebook間でリアルタイム共有（全10ゲーム対応）
  *   2. 生徒ステータス    : 生徒別のコイン・Lv・XP・連続日数・解放キャラ・相棒・進捗JSON
  *   3. プレイ履歴ログ    : 全プレイ記録の追記ログ
  *   4. リベンジ苦手集計  : クラス全体のつまずき単元・問題・克服状況を一目で把握
@@ -12,7 +12,7 @@
 
 var JMA2_CONFIG = {
   SPREADSHEET_PROP_KEY: 'JMA2_SPREADSHEET_ID',
-  SPREADSHEET_TITLE: '中学数学アーケード Vol.2 — クラス成績＆ランキング帳',
+  SPREADSHEET_TITLE: '中学数学アーケード Vol.2.5 — クラス成績＆ランキング帳',
   SHEETS: {
     LEADERBOARD: 'クラスランキング',
     STUDENTS: '生徒ステータス',
@@ -25,7 +25,11 @@ var JMA2_CONFIG = {
     graph_shooter: 'グラフ・レーザーシューター',
     algebra_drop: 'どうるいこう・ブロック合体＆因数分解',
     geometry_bridge: 'かくど＆ピタゴラス・ブリッジ',
-    boss_rpg: 'ルート＆計算ダンジョン・ボスバトル'
+    boss_rpg: 'ルート＆計算ダンジョン・ボスバトル',
+    double_balance: 'ダブル天秤：連立方程式パズル',
+    prob_treasure: 'トレジャー確率＆標本ラボ',
+    data_detective: 'データ探偵：代表値＆箱ひげミステリー',
+    solid_factory: '立体クラフト＆相似ファクトリー'
   },
   GAME_IDS: [
     'elevator',
@@ -33,7 +37,11 @@ var JMA2_CONFIG = {
     'graph_shooter',
     'algebra_drop',
     'geometry_bridge',
-    'boss_rpg'
+    'boss_rpg',
+    'double_balance',
+    'prob_treasure',
+    'data_detective',
+    'solid_factory'
   ]
 };
 
@@ -48,7 +56,7 @@ function doGet(e) {
   var template = HtmlService.createTemplateFromFile('Index');
   return template
     .evaluate()
-    .setTitle('中学数学アーケード Vol.2 — 遊んでわかる！6大数学ゲーム')
+    .setTitle('中学数学アーケード Vol.2 — 全10大ゲーム・中学数学まるごと完全版')
     .addMetaTag('viewport', 'width=device-width, initial-scale=1.0')
     .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
 }

@@ -1,0 +1,1206 @@
+<script>
+/* ============================================================================
+ * Game 7: ダブル天秤：連立方程式パズル (Double Balance: Simultaneous Equations)
+ * Global: window.MathGameDoubleBalance
+ * Contract: mount(container, config, callbacks) => { destroy() }
+ * ============================================================================ */
+(function () {
+  'use strict';
+
+  const STYLE_ID = 'jma2-double-balance-style';
+
+  function injectStyles() {
+    if (document.getElementById(STYLE_ID)) return;
+    const style = document.createElement('style');
+    style.id = STYLE_ID;
+    style.textContent = `
+      .jma2-db-root {
+        font-family: 'Hiragino Kaku Gothic ProN', 'Yu Gothic', 'Meiryo', system-ui, -apple-system, sans-serif;
+        color: #f8fafc;
+        background: linear-gradient(145deg, #130e2e 0%, #1e1b4b 52%, #0f172a 100%);
+        border-radius: 20px;
+        padding: 15px;
+        border: 2px solid rgba(192, 132, 252, 0.36);
+        box-shadow: 0 18px 44px rgba(2, 6, 23, 0.55);
+        user-select: none;
+        position: relative;
+        overflow: hidden;
+        max-width: 940px;
+        margin: 0 auto;
+        box-sizing: border-box;
+      }
+      .jma2-db-root *, .jma2-db-root *::before, .jma2-db-root *::after {
+        box-sizing: border-box;
+      }
+      .jma2-db-root.fever-mode {
+        border-color: #fbbf24;
+        box-shadow: 0 0 0 3px #fbbf24, 0 0 34px rgba(251, 191, 36, 0.55);
+      }
+
+      /* HUD */
+      .jma2-db-hud {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        background: rgba(15, 23, 42, 0.8);
+        border: 1px solid rgba(196, 181, 253, 0.3);
+        border-radius: 14px;
+        padding: 10px 14px;
+        margin-bottom: 12px;
+      }
+      .jma2-db-hud-group {
+        display: flex;
+        align-items: center;
+        gap: 9px;
+        flex-wrap: wrap;
+      }
+      .jma2-db-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 5px 12px;
+        border-radius: 999px;
+        font-weight: 800;
+        font-size: 0.9rem;
+        background: rgba(51, 65, 85, 0.78);
+        border: 1px solid rgba(148, 163, 184, 0.3);
+      }
+      .jma2-db-pill.score {
+        background: linear-gradient(135deg, rgba(245, 158, 11, 0.28), rgba(234, 179, 8, 0.14));
+        border-color: rgba(251, 191, 36, 0.58);
+        color: #fde68a;
+      }
+      .jma2-db-pill.combo {
+        background: rgba(168, 85, 247, 0.25);
+        border-color: rgba(192, 132, 252, 0.48);
+        color: #e9d5ff;
+      }
+      .jma2-db-pill.combo.fever {
+        background: linear-gradient(135deg, #f97316, #eab308, #ec4899);
+        border-color: #fef08a;
+        color: #fff;
+        box-shadow: 0 0 18px rgba(251, 191, 36, 0.72);
+        animation: jma2DbPulse 0.7s infinite alternate;
+      }
+      @keyframes jma2DbPulse {
+        from { transform: scale(1); }
+        to { transform: scale(1.07); }
+      }
+      .jma2-db-prog-bar {
+        width: 96px;
+        height: 8px;
+        background: rgba(148, 163, 184, 0.25);
+        border-radius: 999px;
+        overflow: hidden;
+      }
+      .jma2-db-prog-fill {
+        height: 100%;
+        background: linear-gradient(90deg, #a855f7, #f59e0b);
+        border-radius: 999px;
+        transition: width 0.35s ease;
+      }
+      .jma2-db-btn-sm {
+        border: 1px solid rgba(196, 181, 253, 0.38);
+        background: rgba(30, 41, 59, 0.92);
+        color: #f8fafc;
+        border-radius: 10px;
+        padding: 6px 12px;
+        font-weight: 800;
+        font-size: 0.85rem;
+        cursor: pointer;
+        transition: transform 0.12s ease, background 0.15s ease;
+      }
+      .jma2-db-btn-sm:hover {
+        background: rgba(51, 65, 85, 0.98);
+        transform: translateY(-1px);
+      }
+      .jma2-db-btn-sm.hint { border-color: rgba(250, 204, 21, 0.58); color: #fef08a; }
+      .jma2-db-btn-sm.finish { border-color: rgba(52, 211, 153, 0.58); color: #a7f3d0; }
+      .jma2-db-btn-sm.exit { border-color: rgba(248, 113, 113, 0.48); color: #fecaca; }
+
+      /* Buddy & Prompt */
+      .jma2-db-buddy {
+        display: flex;
+        align-items: center;
+        gap: 11px;
+        background: rgba(15, 23, 42, 0.78);
+        border: 1px solid rgba(196, 181, 253, 0.28);
+        border-radius: 14px;
+        padding: 9px 13px;
+        margin-bottom: 11px;
+      }
+      .jma2-db-avatar {
+        width: 44px;
+        height: 44px;
+        border-radius: 50%;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 1.55rem;
+        flex-shrink: 0;
+        border: 2px solid rgba(255, 255, 255, 0.4);
+      }
+      .jma2-db-avatar.cheer {
+        animation: jma2DbHop 0.45s ease;
+      }
+      @keyframes jma2DbHop {
+        0%, 100% { transform: translateY(0) scale(1); }
+        40% { transform: translateY(-7px) scale(1.1); }
+      }
+      .jma2-db-bubble {
+        flex: 1;
+        font-size: 0.88rem;
+        line-height: 1.45;
+        color: #e2e8f0;
+      }
+      .jma2-db-bubble-top {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin-bottom: 2px;
+      }
+      .jma2-db-topic {
+        font-size: 0.74rem;
+        font-weight: 800;
+        padding: 2px 9px;
+        border-radius: 999px;
+        background: rgba(168, 85, 247, 0.3);
+        border: 1px solid rgba(192, 132, 252, 0.48);
+        color: #e9d5ff;
+      }
+
+      .jma2-db-hint-box {
+        display: none;
+        background: rgba(250, 204, 21, 0.14);
+        border: 1.5px solid rgba(250, 204, 21, 0.55);
+        color: #fef08a;
+        border-radius: 12px;
+        padding: 9px 13px;
+        margin-bottom: 11px;
+        font-size: 0.87rem;
+        line-height: 1.5;
+      }
+      .jma2-db-hint-box.visible { display: block; }
+
+      /* Double Scale Arena */
+      .jma2-db-arena {
+        position: relative;
+        background: linear-gradient(180deg, rgba(11, 9, 32, 0.92), rgba(23, 21, 59, 0.9));
+        border: 2px solid rgba(192, 132, 252, 0.42);
+        border-radius: 18px;
+        padding: 13px 14px;
+        margin-bottom: 12px;
+        overflow: hidden;
+      }
+      .jma2-db-arena.beam-flash::after {
+        content: '';
+        position: absolute;
+        inset: 0;
+        background: radial-gradient(circle at 50% 50%, rgba(253, 224, 71, 0.55), rgba(56, 189, 248, 0.25), transparent 72%);
+        pointer-events: none;
+        animation: jma2DbBeamFlash 0.65s ease-out forwards;
+      }
+      @keyframes jma2DbBeamFlash {
+        0% { opacity: 1; transform: scale(0.8); }
+        100% { opacity: 0; transform: scale(1.3); }
+      }
+      .jma2-db-arena.solved {
+        border-color: #34d399;
+        box-shadow: inset 0 0 28px rgba(52, 211, 153, 0.24);
+      }
+      .jma2-db-legend {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        margin-bottom: 10px;
+      }
+      .jma2-db-legend-tags {
+        display: flex;
+        gap: 7px;
+        flex-wrap: wrap;
+      }
+      .jma2-db-tag {
+        background: rgba(30, 41, 59, 0.85);
+        border: 1px solid rgba(148, 163, 184, 0.34);
+        border-radius: 999px;
+        padding: 3px 10px;
+        font-size: 0.78rem;
+        font-weight: 800;
+        color: #e2e8f0;
+      }
+      .jma2-db-tag.revealed {
+        background: rgba(16, 185, 129, 0.25);
+        border-color: #34d399;
+        color: #a7f3d0;
+      }
+
+      /* Individual Scale Tier */
+      .jma2-db-scale-tier {
+        background: rgba(30, 41, 59, 0.65);
+        border: 1.5px solid rgba(148, 163, 184, 0.28);
+        border-radius: 14px;
+        padding: 10px 12px 12px;
+        margin-bottom: 10px;
+        position: relative;
+      }
+      .jma2-db-scale-tier:last-of-type {
+        margin-bottom: 0;
+      }
+      .jma2-db-scale-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        margin-bottom: 8px;
+      }
+      .jma2-db-eq-badge {
+        font-size: 0.78rem;
+        font-weight: 900;
+        padding: 3px 10px;
+        border-radius: 999px;
+        color: #fff;
+      }
+      .jma2-db-eq-badge.eq1 { background: linear-gradient(135deg, #6366f1, #8b5cf6); }
+      .jma2-db-eq-badge.eq2 { background: linear-gradient(135deg, #0ea5e9, #06b6d4); }
+      .jma2-db-eq-math {
+        font-size: 1.25rem;
+        font-weight: 900;
+        color: #fde68a;
+        letter-spacing: 0.02em;
+      }
+      .jma2-db-scale-row {
+        display: grid;
+        grid-template-columns: 1fr 48px 0.85fr;
+        align-items: end;
+        gap: 8px;
+      }
+      .jma2-db-pan-wrap {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+      }
+      .jma2-db-pan-items {
+        min-height: 44px;
+        width: 100%;
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: center;
+        gap: 5px;
+        padding: 4px 6px;
+      }
+      .jma2-db-pan-plate {
+        width: 96%;
+        height: 9px;
+        border-radius: 999px;
+        background: linear-gradient(90deg, #94a3b8, #e2e8f0, #94a3b8);
+        box-shadow: 0 3px 8px rgba(0, 0, 0, 0.45);
+      }
+      .jma2-db-fulcrum {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: flex-end;
+        padding-bottom: 2px;
+      }
+      .jma2-db-eq-sign {
+        width: 34px;
+        height: 34px;
+        border-radius: 50%;
+        background: rgba(251, 191, 36, 0.2);
+        border: 2px solid #fbbf24;
+        color: #fde047;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 1.15rem;
+        font-weight: 900;
+      }
+      .jma2-db-tri {
+        width: 0;
+        height: 0;
+        border-left: 11px solid transparent;
+        border-right: 11px solid transparent;
+        border-bottom: 12px solid #fbbf24;
+        margin-top: 3px;
+      }
+
+      /* Fruit & Coin Chips */
+      .jma2-db-chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 3px;
+        padding: 4px 9px;
+        border-radius: 10px;
+        font-weight: 900;
+        font-size: 0.92rem;
+        transition: transform 0.35s ease, opacity 0.4s ease, filter 0.35s ease;
+      }
+      .jma2-db-chip.var-x {
+        background: rgba(239, 68, 68, 0.25);
+        border: 1.5px solid #f87171;
+        color: #fecaca;
+      }
+      .jma2-db-chip.var-y {
+        background: rgba(249, 115, 22, 0.25);
+        border: 1.5px solid #fb923c;
+        color: #fed7aa;
+      }
+      .jma2-db-chip.is-neg {
+        background: rgba(56, 189, 248, 0.2);
+        border-style: dashed;
+        border-color: #38bdf8;
+        color: #bae6fd;
+      }
+      .jma2-db-chip.coin-pos {
+        background: rgba(251, 191, 36, 0.24);
+        border: 1.5px solid #fbbf24;
+        color: #fef08a;
+      }
+      .jma2-db-chip.coin-neg {
+        background: rgba(14, 165, 233, 0.24);
+        border: 1.5px dashed #38bdf8;
+        color: #bae6fd;
+      }
+      .jma2-db-chip.vanish {
+        animation: jma2DbVanish 0.72s ease forwards;
+      }
+      @keyframes jma2DbVanish {
+        0% { transform: scale(1) rotate(0deg); opacity: 1; filter: brightness(1); }
+        35% { transform: scale(1.26) rotate(8deg); opacity: 1; filter: brightness(2.2) drop-shadow(0 0 12px #fde047); }
+        100% { transform: scale(0.15) translateY(-16px) rotate(-18deg); opacity: 0.14; filter: grayscale(1); }
+      }
+
+      /* Elimination Beam Bar */
+      .jma2-db-beam-bar {
+        margin-top: 11px;
+        display: flex;
+        flex-direction: column;
+        gap: 9px;
+      }
+      .jma2-db-beam-btn {
+        width: 100%;
+        border: 2px solid #fde047;
+        border-radius: 14px;
+        padding: 11px 16px;
+        font-size: 1rem;
+        font-weight: 900;
+        color: #fff;
+        background: linear-gradient(135deg, #7c3aed 0%, #db2777 50%, #f59e0b 100%);
+        box-shadow: 0 6px 22px rgba(219, 39, 119, 0.42);
+        cursor: pointer;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        transition: transform 0.12s ease, filter 0.15s ease;
+      }
+      .jma2-db-beam-btn:hover:not(:disabled) {
+        transform: translateY(-2px);
+        filter: brightness(1.08);
+      }
+      .jma2-db-beam-btn:disabled {
+        opacity: 0.65;
+        cursor: default;
+        background: linear-gradient(135deg, #334155, #475569);
+        border-color: rgba(148, 163, 184, 0.45);
+        box-shadow: none;
+      }
+      .jma2-db-elim-card {
+        display: none;
+        background: linear-gradient(135deg, rgba(14, 165, 233, 0.2), rgba(168, 85, 247, 0.24));
+        border: 2px solid #38bdf8;
+        border-radius: 14px;
+        padding: 10px 14px;
+        text-align: center;
+        animation: jma2DbSlideIn 0.35s ease;
+      }
+      .jma2-db-elim-card.visible { display: block; }
+      @keyframes jma2DbSlideIn {
+        from { opacity: 0; transform: translateY(-8px) scale(0.96); }
+        to { opacity: 1; transform: translateY(0) scale(1); }
+      }
+      .jma2-db-elim-desc {
+        font-size: 0.84rem;
+        color: #bae6fd;
+        font-weight: 700;
+        margin-bottom: 4px;
+      }
+      .jma2-db-elim-result {
+        font-size: 1.35rem;
+        font-weight: 900;
+        color: #fde047;
+        text-shadow: 0 0 12px rgba(253, 224, 71, 0.4);
+      }
+
+      /* Prompt & Choices */
+      .jma2-db-prompt {
+        text-align: center;
+        font-size: 1rem;
+        font-weight: 800;
+        color: #f1f5f9;
+        margin-bottom: 10px;
+      }
+      .jma2-db-choices {
+        display: grid;
+        grid-template-columns: repeat(2, 1fr);
+        gap: 10px;
+      }
+      .jma2-db-choice-btn {
+        cursor: pointer;
+        display: flex;
+        align-items: center;
+        gap: 11px;
+        padding: 13px 15px;
+        border-radius: 14px;
+        background: linear-gradient(145deg, rgba(30, 41, 59, 0.95), rgba(49, 46, 129, 0.7));
+        border: 2px solid rgba(196, 181, 253, 0.38);
+        color: #f8fafc;
+        font-size: 1.08rem;
+        font-weight: 900;
+        text-align: left;
+        transition: transform 0.12s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+      }
+      .jma2-db-choice-btn:hover:not(:disabled) {
+        transform: translateY(-2px);
+        border-color: #fbbf24;
+        box-shadow: 0 6px 18px rgba(251, 191, 36, 0.25);
+      }
+      .jma2-db-choice-btn:disabled { cursor: default; opacity: 0.9; }
+      .jma2-db-choice-btn.is-correct {
+        background: linear-gradient(135deg, #059669, #10b981);
+        border-color: #a7f3d0;
+        color: #fff;
+        box-shadow: 0 0 20px rgba(16, 185, 129, 0.55);
+      }
+      .jma2-db-choice-btn.is-wrong {
+        background: linear-gradient(135deg, #b91c1c, #dc2626);
+        border-color: #fca5a5;
+        color: #fff;
+      }
+      .jma2-db-keycap {
+        width: 28px;
+        height: 28px;
+        border-radius: 8px;
+        background: rgba(255, 255, 255, 0.14);
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 0.82rem;
+        font-weight: 900;
+        flex-shrink: 0;
+      }
+
+      /* Feedback */
+      .jma2-db-feedback {
+        display: none;
+        border-radius: 14px;
+        padding: 13px 15px;
+        margin-top: 12px;
+      }
+      .jma2-db-feedback.visible { display: block; }
+      .jma2-db-feedback.ok {
+        background: rgba(22, 163, 74, 0.24);
+        border: 2px solid #4ade80;
+      }
+      .jma2-db-feedback.ng {
+        background: rgba(245, 158, 11, 0.2);
+        border: 2px solid #fbbf24;
+      }
+      .jma2-db-fb-title {
+        font-weight: 900;
+        font-size: 1.04rem;
+        margin-bottom: 5px;
+      }
+      .jma2-db-fb-body {
+        font-size: 0.88rem;
+        line-height: 1.55;
+        color: #e2e8f0;
+        margin-bottom: 10px;
+      }
+      .jma2-db-next-btn {
+        width: 100%;
+        border: none;
+        border-radius: 11px;
+        padding: 10px 16px;
+        font-weight: 900;
+        font-size: 0.98rem;
+        background: linear-gradient(135deg, #a855f7, #ec4899);
+        color: #fff;
+        cursor: pointer;
+      }
+      .jma2-db-next-btn:hover { filter: brightness(1.08); }
+
+      @media (max-width: 680px) {
+        .jma2-db-choices { grid-template-columns: 1fr; }
+        .jma2-db-scale-row { grid-template-columns: 1fr 38px 0.75fr; }
+      }
+    `;
+    document.head.appendChild(style);
+  }
+
+  function escapeHtml(str) {
+    return String(str == null ? '' : str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function fallbackRenderMath(str) {
+    const raw = String(str == null ? '' : str);
+    return escapeHtml(raw).replace(/\$([^$]+)\$/g, (_, inner) => {
+      const html = inner
+        .replace(/\\frac\{([^}]+)\}\{([^}]+)\}/g, '<span style="display:inline-flex;flex-direction:column;align-items:center;vertical-align:middle;font-size:0.86em;line-height:1.1;margin:0 2px;"><span style="border-bottom:1.5px solid currentColor;padding:0 3px;">$1</span><span style="padding:0 3px;">$2</span></span>')
+        .replace(/\\rightarrow|\\to/g, ' → ')
+        .replace(/\\times/g, '×')
+        .replace(/\\div/g, '÷')
+        .replace(/\\pm/g, '±')
+        .replace(/\\pi/g, 'π')
+        .replace(/\^(\d+)/g, '<sup>$1</sup>');
+      return '<span class="mg-math-inline">' + html + '</span>';
+    });
+  }
+
+  function buildFallbackProblems() {
+    return [
+      {
+        id: 'db_fb_1',
+        topic: '加減法（たして消去）',
+        prompt: '2つの天秤から $x$ と $y$ の正体を求めよう！',
+        eq1: { a: 1, b: 1, c: 5, display: '$x + y = 5$' },
+        eq2: { a: 1, b: -1, c: 1, display: '$x - y = 1$' },
+        sol_x: 3,
+        sol_y: 2,
+        item_x_label: '🍎 x',
+        item_y_label: '🍊 y',
+        elim_step: {
+          op_label: '式① ＋ 式② で y を消す！',
+          op_desc: '+y と -y を足すと 0 になって消えるよ！',
+          result_var: 'x',
+          result_coef: 2,
+          result_rhs: 6,
+          result_val: 3,
+          result_display: '$2x = 6 \\rightarrow x = 3$'
+        },
+        choices: ['x = 3, y = 2', 'x = 2, y = 3', 'x = 4, y = 1', 'x = 3, y = -2'],
+        answer_index: 0,
+        expected: 'x = 3, y = 2',
+        hint: '式①と式②をそのまま足すと y が消えて 2x = 6 になるよ！',
+        explanation: '式①＋式②より 2x = 6 なので x = 3。式①に代入して 3 + y = 5 より y = 2 だよ！'
+      },
+      {
+        id: 'db_fb_2',
+        topic: '加減法（ひいて消去）',
+        prompt: '2つの天秤の差をとって $x, y$ を求めよう！',
+        eq1: { a: 2, b: 1, c: 9, display: '$2x + y = 9$' },
+        eq2: { a: 1, b: 1, c: 5, display: '$x + y = 5$' },
+        sol_x: 4,
+        sol_y: 1,
+        item_x_label: '🍎 x',
+        item_y_label: '🍊 y',
+        elim_step: {
+          op_label: '式① − 式② で y を消す！',
+          op_desc: 'どちらにも +y があるから引き算で消せるよ！',
+          result_var: 'x',
+          result_coef: 1,
+          result_rhs: 4,
+          result_val: 4,
+          result_display: '$x = 4$'
+        },
+        choices: ['x = 3, y = 2', 'x = 4, y = 1', 'x = 5, y = 0', 'x = 2, y = 3'],
+        answer_index: 1,
+        expected: 'x = 4, y = 1',
+        hint: '式①から式②をひくと y が消えて x がすぐわかるよ！',
+        explanation: '(2x + y) - (x + y) = 9 - 5 より x = 4。4 + y = 5 から y = 1 だよ！'
+      }
+    ];
+  }
+
+  function formatLinearPair(a, b, c) {
+    const parts = [];
+    if (a !== 0) {
+      if (a === 1) parts.push('x');
+      else if (a === -1) parts.push('-x');
+      else parts.push(`${a}x`);
+    }
+    if (b !== 0) {
+      if (parts.length === 0) {
+        if (b === 1) parts.push('y');
+        else if (b === -1) parts.push('-y');
+        else parts.push(`${b}y`);
+      } else if (b === 1) {
+        parts.push('+ y');
+      } else if (b === -1) {
+        parts.push('- y');
+      } else if (b > 0) {
+        parts.push(`+ ${b}y`);
+      } else {
+        parts.push(`- ${Math.abs(b)}y`);
+      }
+    }
+    return `$${parts.join(' ') || '0'} = ${c}$`;
+  }
+
+  function normalizeProblem(raw, idx) {
+    const p = raw || {};
+    const eq1Raw = p.eq1 || {};
+    const eq2Raw = p.eq2 || {};
+    const a1 = Number.isFinite(Number(eq1Raw.a)) ? Math.round(Number(eq1Raw.a)) : 1;
+    const b1 = Number.isFinite(Number(eq1Raw.b)) ? Math.round(Number(eq1Raw.b)) : 1;
+    const c1 = Number.isFinite(Number(eq1Raw.c)) ? Math.round(Number(eq1Raw.c)) : 5;
+    const a2 = Number.isFinite(Number(eq2Raw.a)) ? Math.round(Number(eq2Raw.a)) : 1;
+    const b2 = Number.isFinite(Number(eq2Raw.b)) ? Math.round(Number(eq2Raw.b)) : -1;
+    const c2 = Number.isFinite(Number(eq2Raw.c)) ? Math.round(Number(eq2Raw.c)) : 1;
+    const solX = Number.isFinite(Number(p.sol_x)) ? Math.round(Number(p.sol_x)) : 3;
+    const solY = Number.isFinite(Number(p.sol_y)) ? Math.round(Number(p.sol_y)) : 2;
+    const elimRaw = p.elim_step || {};
+    const resultVar = elimRaw.result_var === 'y' ? 'y' : 'x';
+    const elimStep = {
+      op_label: elimRaw.op_label || `加減法ビームで ${resultVar === 'x' ? 'y' : 'x'} を消去！`,
+      op_desc: elimRaw.op_desc || '係数をそろえて足し引きすると1文字だけ残るよ！',
+      result_var: resultVar,
+      result_coef: Number.isFinite(Number(elimRaw.result_coef)) ? Number(elimRaw.result_coef) : 1,
+      result_rhs: Number.isFinite(Number(elimRaw.result_rhs)) ? Number(elimRaw.result_rhs) : (resultVar === 'x' ? solX : solY),
+      result_val: Number.isFinite(Number(elimRaw.result_val)) ? Number(elimRaw.result_val) : (resultVar === 'x' ? solX : solY),
+      result_display: elimRaw.result_display || `$${resultVar} = ${resultVar === 'x' ? solX : solY}$`
+    };
+    const expected = p.expected != null ? String(p.expected) : `x = ${solX}, y = ${solY}`;
+    let choices = Array.isArray(p.choices) && p.choices.length > 0
+      ? p.choices.map(String)
+      : [expected, `x = ${solY}, y = ${solX}`, `x = ${solX + 1}, y = ${solY - 1}`, `x = ${solX}, y = ${-solY}`];
+    let ansIdx = Number.isInteger(p.answer_index) && p.answer_index >= 0 && p.answer_index < choices.length
+      ? p.answer_index
+      : choices.findIndex((ch) => ch.replace(/\s+/g, '') === expected.replace(/\s+/g, ''));
+    if (ansIdx < 0) ansIdx = 0;
+
+    return {
+      id: p.id || `db_${idx}_${Date.now()}`,
+      topic: p.topic || '連立方程式・加減法',
+      prompt: p.prompt || '2つの天秤から $x$ と $y$ の値を求めよう！',
+      eq1: { a: a1, b: b1, c: c1, display: eq1Raw.display || formatLinearPair(a1, b1, c1) },
+      eq2: { a: a2, b: b2, c: c2, display: eq2Raw.display || formatLinearPair(a2, b2, c2) },
+      sol_x: solX,
+      sol_y: solY,
+      item_x_label: p.item_x_label || '🍎 x',
+      item_y_label: p.item_y_label || '🍊 y',
+      elim_step: elimStep,
+      choices,
+      answer_index: ansIdx,
+      expected,
+      hint: p.hint || '「加減法ビーム」ボタンを押すと、片方の文字が消えて1文字の方程式になるよ！',
+      explanation: p.explanation || `正解は ${expected} だよ！`
+    };
+  }
+
+  function renderFruitChips(coef, varName, iconText, isEliminated) {
+    if (coef === 0) return '';
+    const absC = Math.abs(coef);
+    const isNeg = coef < 0;
+    const cls = `jma2-db-chip var-${varName}${isNeg ? ' is-neg' : ''}${isEliminated ? ' vanish' : ''}`;
+    const prefix = isNeg ? '−' : '';
+    const iconOnly = iconText.split(/\s+/)[0] || (varName === 'x' ? '🍎' : '🍊');
+
+    if (absC <= 4) {
+      let html = '';
+      for (let i = 0; i < absC; i++) {
+        html += `<span class="${cls}" data-var="${varName}">${prefix}${escapeHtml(iconOnly)}${varName}</span>`;
+      }
+      return html;
+    }
+    return `<span class="${cls}" data-var="${varName}">${prefix}${absC}×${escapeHtml(iconOnly)}${varName}</span>`;
+  }
+
+  function renderCoinChips(cVal) {
+    if (cVal === 0) {
+      return '<span class="jma2-db-chip coin-pos">0</span>';
+    }
+    const isNeg = cVal < 0;
+    const absV = Math.abs(cVal);
+    const cls = isNeg ? 'jma2-db-chip coin-neg' : 'jma2-db-chip coin-pos';
+    const icon = isNeg ? '❄️' : '🪙';
+    const sign = isNeg ? '−' : '+';
+    if (absV <= 5) {
+      let html = '';
+      for (let i = 0; i < absV; i++) {
+        html += `<span class="${cls}">${icon}${isNeg ? '-1' : '1'}</span>`;
+      }
+      return html;
+    }
+    return `<span class="${cls}">${icon} ${sign}${absV} コイン</span>`;
+  }
+
+  window.MathGameDoubleBalance = {
+    mount(container, config, callbacks) {
+      injectStyles();
+      const cfg = config || {};
+      const cbs = callbacks || {};
+      const gameId = cfg.gameId || 'double_balance';
+      const level = Number.isFinite(Number(cfg.level)) ? Number(cfg.level) : 1;
+      const mode = cfg.mode === 'endless' ? 'endless' : 'challenge';
+      const avatar = cfg.avatar || { id: 'default', name: 'ダブル天秤マスター', icon: '⚖️', color: '#8b5cf6' };
+
+      const renderMath = (str) => {
+        if (typeof cfg.renderMath === 'function') {
+          try { return cfg.renderMath(String(str == null ? '' : str)); } catch (_) {}
+        }
+        return fallbackRenderMath(str);
+      };
+
+      const playSfx = (name) => {
+        try {
+          if (cfg.sfx && typeof cfg.sfx.play === 'function') cfg.sfx.play(name);
+        } catch (_) {}
+      };
+
+      const rawProblems = Array.isArray(cfg.problems) && cfg.problems.length > 0
+        ? cfg.problems
+        : buildFallbackProblems();
+      const queue = rawProblems.map((p, i) => normalizeProblem(p, i));
+      const initialTotal = queue.length;
+
+      let destroyed = false;
+      const timers = new Set();
+
+      function safeTimeout(fn, ms) {
+        const id = setTimeout(() => {
+          timers.delete(id);
+          if (!destroyed) fn();
+        }, ms);
+        timers.add(id);
+        return id;
+      }
+
+      // State
+      let idx = 0;
+      let score = 0;
+      let combo = 0;
+      let maxCombo = 0;
+      let correctCount = 0;
+      let totalCount = 0;
+      let lives = 3;
+      const mistakes = [];
+      let fetchingMore = false;
+      let phase = 'playing'; // playing | feedback | ended
+      let beamUsed = false;
+      let currentProblem = queue[0];
+
+      container.innerHTML = `
+        <div class="jma2-db-root" id="jma2-db-root">
+          <div class="jma2-db-hud">
+            <div class="jma2-db-hud-group">
+              <div class="jma2-db-pill" id="db-prog-pill"></div>
+              <div class="jma2-db-prog-bar" id="db-prog-bar">
+                <div class="jma2-db-prog-fill" id="db-prog-fill"></div>
+              </div>
+              <div class="jma2-db-pill score" id="db-score-pill">⭐ 0 pts</div>
+              <div class="jma2-db-pill combo" id="db-combo-pill">⚡ 0 COMBO</div>
+            </div>
+            <div class="jma2-db-hud-group">
+              <button type="button" class="jma2-db-btn-sm hint" id="db-hint-btn">💡 ヒント</button>
+              <button type="button" class="jma2-db-btn-sm finish" id="db-finish-btn" style="display:none;">🏁 記録して終了</button>
+              <button type="button" class="jma2-db-btn-sm exit" id="db-exit-btn">🚪 終了</button>
+            </div>
+          </div>
+
+          <div class="jma2-db-buddy">
+            <div class="jma2-db-avatar" id="db-avatar" style="background:${escapeHtml(avatar.color || '#8b5cf6')}">${escapeHtml(avatar.icon || '⚖️')}</div>
+            <div class="jma2-db-bubble">
+              <div class="jma2-db-bubble-top">
+                <strong>${escapeHtml(avatar.name || 'ダブル天秤マスター')}</strong>
+                <span class="jma2-db-topic" id="db-topic">連立方程式</span>
+              </div>
+              <div id="db-speech">2つの天秤を見くらべて、x と y の正体を突き止めよう！</div>
+            </div>
+          </div>
+
+          <div class="jma2-db-hint-box" id="db-hint-box"></div>
+
+          <div class="jma2-db-arena" id="db-arena">
+            <div class="jma2-db-legend">
+              <div class="jma2-db-legend-tags">
+                <span class="jma2-db-tag" id="db-tag-x">🍎 x = ?</span>
+                <span class="jma2-db-tag" id="db-tag-y">🍊 y = ?</span>
+                <span class="jma2-db-tag">🪙 コイン = 合計の数</span>
+              </div>
+              <span style="font-size:0.76rem;color:#94a3b8;font-weight:700;">[B] 加減法ビーム / [1〜4] 解答</span>
+            </div>
+
+            <div class="jma2-db-scale-tier" id="db-scale-1"></div>
+            <div class="jma2-db-scale-tier" id="db-scale-2"></div>
+
+            <div class="jma2-db-beam-bar">
+              <button type="button" class="jma2-db-beam-btn" id="db-beam-btn">⚡ 加減法ビームを発動！</button>
+              <div class="jma2-db-elim-card" id="db-elim-card">
+                <div class="jma2-db-elim-desc" id="db-elim-desc"></div>
+                <div class="jma2-db-elim-result" id="db-elim-result"></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="jma2-db-prompt" id="db-prompt"></div>
+          <div class="jma2-db-choices" id="db-choices"></div>
+
+          <div class="jma2-db-feedback" id="db-feedback">
+            <div class="jma2-db-fb-title" id="db-fb-title"></div>
+            <div class="jma2-db-fb-body" id="db-fb-body"></div>
+            <button type="button" class="jma2-db-next-btn" id="db-next-btn">▶ 次の問題へ (Enter)</button>
+          </div>
+        </div>
+      `;
+
+      const rootEl = container.querySelector('#jma2-db-root');
+      const progPill = container.querySelector('#db-prog-pill');
+      const progBar = container.querySelector('#db-prog-bar');
+      const progFill = container.querySelector('#db-prog-fill');
+      const scorePill = container.querySelector('#db-score-pill');
+      const comboPill = container.querySelector('#db-combo-pill');
+      const hintBtn = container.querySelector('#db-hint-btn');
+      const finishBtn = container.querySelector('#db-finish-btn');
+      const exitBtn = container.querySelector('#db-exit-btn');
+      const avatarEl = container.querySelector('#db-avatar');
+      const topicEl = container.querySelector('#db-topic');
+      const speechEl = container.querySelector('#db-speech');
+      const hintBoxEl = container.querySelector('#db-hint-box');
+      const arenaEl = container.querySelector('#db-arena');
+      const tagXEl = container.querySelector('#db-tag-x');
+      const tagYEl = container.querySelector('#db-tag-y');
+      const scale1El = container.querySelector('#db-scale-1');
+      const scale2El = container.querySelector('#db-scale-2');
+      const beamBtn = container.querySelector('#db-beam-btn');
+      const elimCardEl = container.querySelector('#db-elim-card');
+      const elimDescEl = container.querySelector('#db-elim-desc');
+      const elimResultEl = container.querySelector('#db-elim-result');
+      const promptEl = container.querySelector('#db-prompt');
+      const choicesEl = container.querySelector('#db-choices');
+      const feedbackEl = container.querySelector('#db-feedback');
+      const fbTitleEl = container.querySelector('#db-fb-title');
+      const fbBodyEl = container.querySelector('#db-fb-body');
+      const nextBtn = container.querySelector('#db-next-btn');
+
+      function say(msg, cheer) {
+        speechEl.innerHTML = msg;
+        if (cheer) {
+          avatarEl.classList.remove('cheer');
+          void avatarEl.offsetWidth;
+          avatarEl.classList.add('cheer');
+        }
+      }
+
+      function updateHud() {
+        if (mode === 'challenge') {
+          const shown = Math.min(idx + 1, initialTotal);
+          progPill.textContent = `問題 ${shown} / ${initialTotal}`;
+          progBar.style.display = 'block';
+          progFill.style.width = `${Math.round((totalCount / Math.max(1, initialTotal)) * 100)}%`;
+          finishBtn.style.display = 'none';
+        } else {
+          const hearts = '❤️'.repeat(Math.max(0, lives)) + '🖤'.repeat(Math.max(0, 3 - lives));
+          progPill.textContent = `${hearts}  クリア ${correctCount}問`;
+          progBar.style.display = 'none';
+          finishBtn.style.display = totalCount > 0 ? 'inline-block' : 'none';
+        }
+        scorePill.textContent = `⭐ ${score} pts`;
+        if (combo >= 3) {
+          comboPill.textContent = `🔥 FEVER ×2 (${combo}連続!)`;
+          comboPill.classList.add('fever');
+          rootEl.classList.add('fever-mode');
+        } else {
+          comboPill.textContent = `⚡ ${combo} COMBO`;
+          comboPill.classList.remove('fever');
+          rootEl.classList.remove('fever-mode');
+        }
+      }
+
+      function renderScales(vanishVar) {
+        const p = currentProblem;
+        function makeTierHtml(num, eq) {
+          const badgeCls = num === 1 ? 'eq1' : 'eq2';
+          const badgeLabel = num === 1 ? '式① の天秤' : '式② の天秤';
+          const xChips = renderFruitChips(eq.a, 'x', p.item_x_label, vanishVar === 'x');
+          const yChips = renderFruitChips(eq.b, 'y', p.item_y_label, vanishVar === 'y');
+          const coins = renderCoinChips(eq.c);
+          return `
+            <div class="jma2-db-scale-head">
+              <span class="jma2-db-eq-badge ${badgeCls}">${badgeLabel}</span>
+              <span class="jma2-db-eq-math">${renderMath(eq.display)}</span>
+            </div>
+            <div class="jma2-db-scale-row">
+              <div class="jma2-db-pan-wrap">
+                <div class="jma2-db-pan-items">${xChips}${yChips}</div>
+                <div class="jma2-db-pan-plate"></div>
+              </div>
+              <div class="jma2-db-fulcrum">
+                <div class="jma2-db-eq-sign">=</div>
+                <div class="jma2-db-tri"></div>
+              </div>
+              <div class="jma2-db-pan-wrap">
+                <div class="jma2-db-pan-items">${coins}</div>
+                <div class="jma2-db-pan-plate"></div>
+              </div>
+            </div>
+          `;
+        }
+        scale1El.innerHTML = makeTierHtml(1, p.eq1);
+        scale2El.innerHTML = makeTierHtml(2, p.eq2);
+      }
+
+      function triggerBeam() {
+        if (phase !== 'playing' || beamUsed || destroyed) return;
+        beamUsed = true;
+        playSfx('laser');
+        const elimVar = currentProblem.elim_step.result_var === 'x' ? 'y' : 'x';
+        beamBtn.disabled = true;
+        beamBtn.textContent = `✨ 加減法ビーム発動済み！（${elimVar} を消去！）`;
+
+        arenaEl.classList.remove('beam-flash');
+        void arenaEl.offsetWidth;
+        arenaEl.classList.add('beam-flash');
+
+        renderScales(elimVar);
+        elimDescEl.textContent = `⚡ ${currentProblem.elim_step.op_desc}`;
+        elimResultEl.innerHTML = renderMath(currentProblem.elim_step.result_display);
+        elimCardEl.classList.add('visible');
+
+        say(`ビカーッ!! <strong>${elimVar}</strong> が消えてスッキリしたよ！残った式からもう1つの文字も求めて答えを選ぼう！`, true);
+      }
+
+      function maybeFetchMore() {
+        if (mode !== 'endless' || fetchingMore || destroyed) return;
+        if (queue.length - idx > 3) return;
+        if (typeof cfg.fetchMoreProblems === 'function') {
+          fetchingMore = true;
+          Promise.resolve(cfg.fetchMoreProblems())
+            .then((more) => {
+              if (destroyed) return;
+              const list = Array.isArray(more) ? more : (more && Array.isArray(more.problems) ? more.problems : []);
+              if (list.length > 0) {
+                list.forEach((p, i) => queue.push(normalizeProblem(p, queue.length + i)));
+              }
+            })
+            .catch(() => {})
+            .finally(() => { fetchingMore = false; });
+        }
+      }
+
+      function finishGame() {
+        if (phase === 'ended' || destroyed) return;
+        phase = 'ended';
+        playSfx('clear');
+        const summary = {
+          game_id: gameId,
+          level,
+          mode,
+          score,
+          max_combo: maxCombo,
+          correct_count: correctCount,
+          total_count: totalCount,
+          mistakes: mistakes.slice()
+        };
+        if (typeof cbs.onFinish === 'function') cbs.onFinish(summary);
+      }
+
+      function submitChoice(choiceIdx) {
+        if (phase !== 'playing' || destroyed) return;
+        const p = currentProblem;
+        if (choiceIdx < 0 || choiceIdx >= p.choices.length) return;
+
+        phase = 'feedback';
+        const isCorrect = choiceIdx === p.answer_index;
+        const btns = choicesEl.querySelectorAll('.jma2-db-choice-btn');
+        btns.forEach((b, i) => {
+          b.disabled = true;
+          if (i === p.answer_index) b.classList.add('is-correct');
+          else if (i === choiceIdx && !isCorrect) b.classList.add('is-wrong');
+        });
+        beamBtn.disabled = true;
+
+        // Reveal true values of x & y in legend
+        tagXEl.textContent = `${p.item_x_label} = ${p.sol_x}`;
+        tagYEl.textContent = `${p.item_y_label} = ${p.sol_y}`;
+        tagXEl.classList.add('revealed');
+        tagYEl.classList.add('revealed');
+
+        totalCount += 1;
+        if (isCorrect) {
+          correctCount += 1;
+          combo += 1;
+          if (combo > maxCombo) maxCombo = combo;
+          const mult = combo >= 3 ? 2 : 1;
+          const mentalBonus = beamUsed ? 0 : 20;
+          const gained = (100 + Math.min(80, (combo - 1) * 20) + mentalBonus) * mult;
+          score += gained;
+          arenaEl.classList.add('solved');
+
+          if (combo === 3) {
+            playSfx('fever');
+            say('🔥 <strong>FEVER ×2 突入!!</strong> ダブル天秤を完璧に見ぬいたね！', true);
+          } else if (combo > 3) {
+            playSfx('combo');
+            say(`${combo}連続クリア！連立方程式マスターの風格だね！✨`, true);
+          } else {
+            playSfx('correct');
+            say(beamUsed
+              ? `やったね！加減法ビームでズバリ正解！（+${gained} pts）`
+              : `すごっ！ビームなし暗算一発正解！（+${gained} pts・暗算ボーナス付き！）`, true);
+          }
+
+          feedbackEl.className = 'jma2-db-feedback visible ok';
+          fbTitleEl.textContent = `⚖️ ダブル天秤バランス完璧！（+${gained} pts${mult === 2 ? ' 🔥FEVER×2' : ''}）`;
+          fbBodyEl.innerHTML = renderMath(p.explanation);
+        } else {
+          combo = 0;
+          if (mode === 'endless') lives = Math.max(0, lives - 1);
+          mistakes.push({
+            id: p.id,
+            prompt: `${p.prompt} (${p.eq1.display}, ${p.eq2.display})`,
+            expected: p.expected,
+            user_answer: String(p.choices[choiceIdx] || ''),
+            hint: p.hint,
+            explanation: p.explanation,
+            topic: p.topic
+          });
+          playSfx('wrong');
+          say('おしい！まずは「加減法ビーム」で1文字を消して確認してみよう！次は絶対いけるよ！', false);
+
+          // Also show elimination step on miss so student learns visually!
+          elimDescEl.textContent = `⚡ ${p.elim_step.op_desc}`;
+          elimResultEl.innerHTML = renderMath(p.elim_step.result_display);
+          elimCardEl.classList.add('visible');
+
+          feedbackEl.className = 'jma2-db-feedback visible ng';
+          fbTitleEl.textContent = `💡 おしい！正解は ${p.expected} だよ！`;
+          fbBodyEl.innerHTML = renderMath(p.explanation);
+        }
+
+        const willEnd = (mode === 'endless' && lives <= 0) ||
+          (mode === 'challenge' && idx + 1 >= initialTotal);
+        nextBtn.textContent = willEnd ? '🏆 結果を見る (Enter)' : '▶ 次の連立パズルへ (Enter)';
+        updateHud();
+      }
+
+      function advanceNext() {
+        if (phase !== 'feedback' || destroyed) return;
+        playSfx('click');
+        if (mode === 'endless' && lives <= 0) {
+          finishGame();
+          return;
+        }
+        if (mode === 'challenge' && idx + 1 >= initialTotal) {
+          finishGame();
+          return;
+        }
+        idx += 1;
+        maybeFetchMore();
+        loadProblem();
+      }
+
+      function loadProblem() {
+        if (destroyed) return;
+        if (idx >= queue.length) {
+          if (mode === 'endless') {
+            buildFallbackProblems().forEach((p, i) => queue.push(normalizeProblem(p, queue.length + i)));
+          } else {
+            finishGame();
+            return;
+          }
+        }
+        currentProblem = queue[idx];
+        phase = 'playing';
+        beamUsed = false;
+
+        arenaEl.classList.remove('solved', 'beam-flash');
+        tagXEl.textContent = `${currentProblem.item_x_label} = ?`;
+        tagYEl.textContent = `${currentProblem.item_y_label} = ?`;
+        tagXEl.classList.remove('revealed');
+        tagYEl.classList.remove('revealed');
+
+        topicEl.textContent = currentProblem.topic;
+        promptEl.innerHTML = renderMath(currentProblem.prompt);
+        hintBoxEl.classList.remove('visible');
+        hintBoxEl.innerHTML = `💡 <strong>ヒント：</strong>${renderMath(currentProblem.hint)}`;
+        feedbackEl.className = 'jma2-db-feedback';
+
+        beamBtn.disabled = false;
+        beamBtn.textContent = `⚡ ${currentProblem.elim_step.op_label}`;
+        elimCardEl.classList.remove('visible');
+
+        renderScales(null);
+
+        choicesEl.innerHTML = currentProblem.choices.map((ch, i) => `
+          <button type="button" class="jma2-db-choice-btn" data-idx="${i}">
+            <span class="jma2-db-keycap">${i + 1}</span>
+            <span>${renderMath(ch)}</span>
+          </button>
+        `).join('');
+        choicesEl.querySelectorAll('.jma2-db-choice-btn').forEach((btn) => {
+          btn.addEventListener('click', () => submitChoice(Number(btn.getAttribute('data-idx'))));
+        });
+
+        say('加減法ビームで片方の文字を消してから解いても、暗算で一発解答してもOKだよ！', false);
+        updateHud();
+      }
+
+      beamBtn.addEventListener('click', triggerBeam);
+      nextBtn.addEventListener('click', advanceNext);
+      hintBtn.addEventListener('click', () => {
+        playSfx('click');
+        hintBoxEl.classList.toggle('visible');
+        if (hintBoxEl.classList.contains('visible')) {
+          say('ヒントを開いたよ！加減法ビームもどんどん使ってね！', false);
+        }
+      });
+      finishBtn.addEventListener('click', finishGame);
+      exitBtn.addEventListener('click', () => {
+        playSfx('click');
+        destroy();
+        if (typeof cbs.onExit === 'function') cbs.onExit();
+      });
+
+      function onKeyDown(e) {
+        if (destroyed) return;
+        if (e.ctrlKey || e.metaKey || e.altKey) return;
+        const tag = e.target && e.target.tagName;
+        if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+
+        if (phase === 'feedback') {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            advanceNext();
+          }
+          return;
+        }
+        if (phase === 'playing') {
+          if (e.key === 'b' || e.key === 'B') {
+            e.preventDefault();
+            triggerBeam();
+          } else if (['1', '2', '3', '4'].includes(e.key)) {
+            e.preventDefault();
+            submitChoice(Number(e.key) - 1);
+          }
+        }
+      }
+
+      window.addEventListener('keydown', onKeyDown);
+
+      function destroy() {
+        if (destroyed) return;
+        destroyed = true;
+        timers.forEach((id) => clearTimeout(id));
+        timers.clear();
+        window.removeEventListener('keydown', onKeyDown);
+        container.innerHTML = '';
+      }
+
+      loadProblem();
+      return { destroy };
+    }
+  };
+})();
+
+</script>

@@ -1,10 +1,12 @@
 <script>
 /**
  * ArcadeEngine.html
- * 中学数学ゲームアーケード Vol.2 — 純JS問題生成エンジン＆24体キャラガチャ図鑑
+ * 中学数学ゲームアーケード Vol.2.5 — 純JS問題生成エンジン＆24体キャラガチャ図鑑
  * ============================================================================
- * ・全6大ゲーム × Lv.0〜Lv.3 厳密逆算問題生成（0ms超高速クライアント実行）
- * ・30秒直感ミニ講義カタログ（6ゲーム × 4レベル）
+ * ・厳選10大ゲーム × Lv.0〜Lv.3 厳密逆算問題生成（0ms超高速クライアント実行）
+ * ・反比例 y=a/x 双曲線ステージ＆基本の作図/合同・相似条件ステージ対応
+ * ・全22章・中学数学カリキュラム対応マップ（中1:7章 / 中2:7章 / 中3:8章）
+ * ・30秒直感ミニ講義カタログ（10ゲーム × 4レベル＝全40本）
  * ・24体数学キャラガチャ図鑑（N×10 / R×8 / SR×4 / SSR×2、未所持優遇抽選＆重複コイン還元）
  */
 (function (global) {
@@ -19,7 +21,11 @@
     "graph_shooter",
     "algebra_drop",
     "geometry_bridge",
-    "boss_rpg"
+    "boss_rpg",
+    "double_balance",
+    "prob_treasure",
+    "data_detective",
+    "solid_factory"
   ];
 
   var LEVEL_META = [
@@ -170,6 +176,18 @@
     var o = Frac.from(other);
     return this.n * o.d < o.n * this.d;
   };
+  Frac.prototype.gt = function (other) {
+    var o = Frac.from(other);
+    return this.n * o.d > o.n * this.d;
+  };
+  Frac.prototype.div = function (other) {
+    var o = Frac.from(other);
+    if (o.n === 0) throw new Error("Division by zero in Frac.div");
+    return new Frac(this.n * o.d, this.d * o.n);
+  };
+  Frac.prototype.toFloat = function () {
+    return this.n / this.d;
+  };
 
   // ==========================================================================
   // Exact Formatting Helpers
@@ -298,11 +316,52 @@
   }
 
   function fmtGraphEquation(funcType, a, b) {
+    if (funcType === "inverse") {
+      var aInt = Math.trunc(a);
+      if (aInt < 0) return "$y = -\\frac{" + Math.abs(aInt) + "}{x}$";
+      return "$y = \\frac{" + aInt + "}{x}$";
+    }
     var ca = fmtCoeffA(a);
     if (funcType === "quadratic") return "$y = " + ca + "x^2$";
     if (funcType === "proportion" || b === 0) return "$y = " + ca + "x$";
     if (b > 0) return "$y = " + ca + "x + " + b + "$";
     return "$y = " + ca + "x - " + Math.abs(b) + "$";
+  }
+
+  function fmtNumClean(val) {
+    var fr = Frac.from(val);
+    if (fr.d === 1) return String(fr.n);
+    if (fr.d === 2) {
+      var sign = fr.n < 0 ? "-" : "";
+      var a = Math.abs(fr.n);
+      return sign + Math.floor(a / 2) + ".5";
+    }
+    var s = fr.toFloat().toFixed(4).replace(/0+$/, "").replace(/\.$/, "");
+    return s;
+  }
+
+  function toJsonNum(fr) {
+    return fr.d === 1 ? fr.n : fr.toFloat();
+  }
+
+  function medianFraction(sortedVals) {
+    var n = sortedVals.length;
+    var mid = Math.floor(n / 2);
+    if (n % 2 === 1) return Frac.from(sortedVals[mid]);
+    return Frac.from(sortedVals[mid - 1]).add(Frac.from(sortedVals[mid])).div(2);
+  }
+
+  function jpQuartiles(values) {
+    var xs = values.slice().sort(function (u, v) { return u - v; });
+    var n = xs.length;
+    if (n < 4) throw new Error("Quartile calculation requires at least 4 data points");
+    var q2 = medianFraction(xs);
+    var mid = Math.floor(n / 2);
+    var lower = xs.slice(0, mid);
+    var upper = (n % 2 === 0) ? xs.slice(mid) : xs.slice(mid + 1);
+    var q1 = medianFraction(lower);
+    var q3 = medianFraction(upper);
+    return [Frac.from(xs[0]), q1, q2, q3, Frac.from(xs[n - 1])];
   }
 
   function fmtPiTerm(fr) {
@@ -522,14 +581,14 @@
       id: "graph_shooter",
       title: "グラフ・レーザーシューター",
       short_title: "グラフレーザー",
-      domain: "座標・比例・一次関数・放物線 y=ax²",
+      domain: "座標・比例・反比例・一次関数・放物線 y=ax²",
       global_name: "MathGameGraphShooter",
       icon: "🎯",
       color: "#f43f5e",
       accent: "#fb7185",
-      tagline: "傾き a と切片 b を合わせてターゲットをレーザー撃ち抜き！",
-      description: "座標平面に光るターゲット星をすべて貫く直線・放物線の式を見つけて、レーザーを発射しよう！",
-      controls: "ダイヤルで a（傾き/開き）と b（切片）を調整して、発射ボタンでターゲットを一掃！",
+      tagline: "傾き a と切片 b を合わせて直線・双曲線・放物線レーザーを発射！",
+      description: "座標平面に光るターゲット星をすべて貫く比例・反比例・一次関数・放物線の式を見つけて、レーザーを発射しよう！",
+      controls: "ダイヤルで a（傾き/比例定数/開き）と b（切片）を調整して、発射ボタンでターゲットを一掃！",
       levels: LEVEL_META,
       mini_lessons: {
         "0": {
@@ -547,18 +606,18 @@
           tip: "原点 $(0, 0)$ からターゲットまで『右にいくつ、上にいくつ』を数えよう！"
         },
         "1": {
-          title: "30秒直感ミニ講義：マイナス＆分数の傾きマスター",
+          title: "30秒直感ミニ講義：比例の傾き＆反比例 $y = \\frac{a}{x}$ 双曲線レーザー",
           rules: [
-            "$a$ がプラスなら「右上がり」、$a$ がマイナスなら「右下がり」のレーザーになるよ！",
-            "$a = \\frac{1}{2}$ (0.5) は「右に2すすんで上に1あがる」ゆるやかな坂道！",
-            "どんなターゲットでも $a = \\frac{y}{x}$ で確実に傾きが求まるよ。"
+            "比例 $y = ax$ は $a > 0$ で右上がり、$a < 0$ で右下がり！$a = \\frac{y}{x}$ で求まるよ。",
+            "反比例 $y = \\frac{a}{x}$ のグラフは原点を通らないペアの曲線（双曲線）になるよ！",
+            "反比例では通る点の積 $x \\times y = a$ がいつでも一定！（例：$(2, 3)$ なら $a = 2 \\times 3 = 6$）"
           ],
           example: {
-            question: "$(2, -4)$ を通る比例 $y = ax$",
-            steps: ["右下がりなので $a$ はマイナス！", "$a = -4 \\div 2 = -2$ → $y = -2x$"],
-            answer: "$y = -2x$"
+            question: "$(2, 3)$ と $(-2, -3)$ を通る反比例 $y = \\frac{a}{x}$",
+            steps: ["反比例の比例定数は $a = x \\times y$", "$a = 2 \\times 3 = 6$ → $y = \\frac{6}{x}$"],
+            answer: "$y = \\frac{6}{x}$"
           },
-          tip: "右上がりはプラス、右下がりはマイナス！まず向きを見よう！"
+          tip: "比例は $y \\div x$、反比例は $x \\times y$ で一発決定！"
         },
         "2": {
           title: "30秒直感ミニ講義：一次関数 $y = ax + b$ の2ステップ照準",
@@ -666,13 +725,13 @@
       id: "geometry_bridge",
       title: "かくど＆ピタゴラス・ブリッジ",
       short_title: "図形ブリッジ",
-      domain: "おうぎ形・平行線と角・多角形・円周角・三平方",
+      domain: "作図・おうぎ形・平行線と角・合同・相似・円周角・三平方",
       global_name: "MathGameGeometryBridge",
       icon: "🌉",
       color: "#f59e0b",
       accent: "#fbbf24",
-      tagline: "図形の角度と長さを計算して、崩れた橋をつなげよう！",
-      description: "SVGのきれいな図形を見ながら、角度・多角形・おうぎ形・円周角・三平方の定理を解いて橋を完成させよう！",
+      tagline: "図形の角度・作図・合同＆相似・長さを解いて橋をつなげよう！",
+      description: "SVGのきれいな図形を見ながら、作図・おうぎ形・角度・合同条件・相似条件・円周角・三平方の定理を解いて橋を完成させよう！",
       controls: "図形のヒントを見て4つのパーツから正解を選ぶと、橋がつながってキャラクターが渡るよ！",
       levels: LEVEL_META,
       mini_lessons: {
@@ -691,46 +750,46 @@
           tip: "『180からひく』だけで解ける図形問題がいっぱいあるよ！"
         },
         "1": {
-          title: "30秒直感ミニ講義：おうぎ形と平行線の基本角",
+          title: "30秒直感ミニ講義：基本の作図・おうぎ形・平行線の角",
           rules: [
+            "垂直二等分線＝2点から等距離＆中点！角の二等分線＝2辺から等距離！垂線＝最短距離＆90°！",
             "おうぎ形の弧の長さ $= 2\\pi r \\times \\frac{\\text{中心角}}{360}$、面積 $= \\pi r^2 \\times \\frac{\\text{中心角}}{360}$！",
-            "平行な2本の線に直線が交わると、同じ位置の「同位角」とZ字の「錯角」はぴったり等しい！",
-            "二等辺三角形は底の2つの角（底角）が同じ大きさだよ。"
+            "平行な2本の線では、同じ位置の「同位角」とZ字の「錯角」がぴったり等しい！"
           ],
           example: {
             question: "半径 $6$、中心角 $60^\\circ$ のおうぎ形の弧の長さは？",
             steps: ["割合は $\\frac{60}{360} = \\frac{1}{6}$", "円周 $12\\pi \\times \\frac{1}{6} = 2\\pi$"],
             answer: "$2\\pi$"
           },
-          tip: "中心角の割合 $\\frac{a}{360}$ を最初に約分すると計算が一瞬！"
+          tip: "2点から等距離なら『垂直二等分線』、2辺から等距離なら『角の二等分線』！"
         },
         "2": {
-          title: "30秒直感ミニ講義：外角の定理と多角形の角",
+          title: "30秒直感ミニ講義：多角形の角＆三角形・直角三角形の合同条件",
           rules: [
-            "三角形の1つの外角は、そのとなりにない2つの内角の和に等しい（スリッパの法則）！",
-            "$n$ 角形の内角の和は $180^\\circ \\times (n - 2)$（三角形が $n-2$ 個できるから！）。",
-            "多角形の外角の和は何角形でも必ず $360^\\circ$！正 $n$ 角形の1つの外角は $360^\\circ \\div n$。"
+            "$n$ 角形の内角の和は $180^\\circ \\times (n - 2)$、外角の和はいつも $360^\\circ$！",
+            "三角形の合同条件：①3組の辺 ②2組の辺とその間の角 ③1組の辺とその両端の角。",
+            "直角三角形だけの必殺合同条件：①斜辺と他の1辺 ②斜辺と1つの鋭角！"
           ],
           example: {
             question: "五角形の内角の和は？",
             steps: ["$n = 5$ を公式に代入：$180^\\circ \\times (5 - 2)$", "$180^\\circ \\times 3 = 540^\\circ$"],
             answer: "$540^\\circ$"
           },
-          tip: "正多角形の1つの内角は『180° − 1つの外角』で求めると超ラク！"
+          tip: "直角三角形で『斜辺』が等しかったら、直角三角形専用条件を疑おう！"
         },
         "3": {
-          title: "30秒直感ミニ講義：円周角の定理＆三平方の定理",
+          title: "30秒直感ミニ講義：相似条件・円周角の定理＆三平方の定理",
           rules: [
-            "円周角は同じ弧の中心角のちょうど半分！直径の上に立つ円周角はいつでも $90^\\circ$！",
-            "直角三角形では、斜辺 $c$ に対して $a^2 + b^2 = c^2$（三平方の定理）が必ず成り立つ！",
-            "よく出る黄金比 $(3,4,5), (5,12,13), (1,1,\\sqrt{2})$ を覚えると入試で圧倒的有利！"
+            "三角形の相似条件：①2組の角 ②2組の辺の比とその間の角 ③3組の辺の比！",
+            "円周角は同じ弧の中心角のちょうど半分！直径の上の円周角はいつでも $90^\\circ$！",
+            "直角三角形では $a^2 + b^2 = c^2$（三平方の定理）。黄金比 $(3,4,5),(5,12,13)$ が超頻出！"
           ],
           example: {
             question: "直角をはさむ2辺が $6, 8$ のとき、斜辺 $c$ は？",
             steps: ["$c^2 = 6^2 + 8^2 = 36 + 64 = 100$", "$c > 0$ より $c = \\sqrt{100} = 10$"],
             answer: "$10$"
           },
-          tip: "斜辺を求めるなら『たし算』、他の辺を求めるなら『ひき算』！"
+          tip: "相似条件で一番よく使うのは『2組の角がそれぞれ等しい』！"
         }
       }
     },
@@ -805,11 +864,349 @@
           tip: "$4, 9, 16, 25$ の倍数がルートの中にあったら外へ出そう！"
         }
       }
+    },
+    {
+      id: "double_balance",
+      title: "ダブル天秤：連立方程式パズル",
+      short_title: "ダブル天秤",
+      domain: "連立方程式・加減法・代入法・文章題",
+      global_name: "MathGameDoubleBalance",
+      icon: "⚖️",
+      color: "#6366f1",
+      accent: "#818cf8",
+      tagline: "2つの天秤を合体＆引き算して、x と y のペアを一気に暴け！",
+      description: "2本の連立方程式をダブル天秤で視覚化！文字を1つ消去して x と y の正体をスッキリ解き明かそう！",
+      controls: "『消去ヒント』で文字を1つ消す様子を見ながら、正しい (x, y) の組み合わせを選ぼう！",
+      levels: LEVEL_META,
+      mini_lessons: {
+        "0": {
+          title: "30秒直感ミニ講義：足すだけで消える！超やさしい連立天秤",
+          rules: [
+            "2つの式に「$+y$」と「$-y$」があったら、上下そのまま足すだけで $y$ が 0 になって消えるよ！",
+            "たとえば $x + y = 5$ と $x - y = 1$ を足すと、$2x = 6$ → $x = 3$ が一瞬でわかる！",
+            "$x$ がわかったら、元の式①に入れて残りの $y$ もゲットしよう！"
+          ],
+          example: {
+            question: "$x + y = 5,\\; x - y = 1$",
+            steps: ["式①＋式②：$2x = 6$ → $x = 3$", "式①に代入：$3 + y = 5$ → $y = 2$"],
+            answer: "x = 3, y = 2"
+          },
+          tip: "『$+y$ と $-y$ を見つけたら、迷わず2つの式をたし算！』"
+        },
+        "1": {
+          title: "30秒直感ミニ講義：係数がそろっている加減法マスター",
+          rules: [
+            "同じ符号で係数が同じ（例：どちらも $+y$）なら、上の式から下の式を『ひき算』すると消える！",
+            "逆の符号で係数が同じ（例：$+y$ と $-y$）なら、2つの式を『たし算』すると消える！",
+            "片方の文字が出たら、かんたんな方の式に代入してもう1つの文字を求めよう。"
+          ],
+          example: {
+            question: "$3x + y = 11,\\; x + y = 5$",
+            steps: ["式①−式②：$2x = 6$ → $x = 3$", "式②に代入：$3 + y = 5$ → $y = 2$"],
+            answer: "x = 3, y = 2"
+          },
+          tip: "『同符号はひく、異符号はたす』が加減法の合言葉！"
+        },
+        "2": {
+          title: "30秒直感ミニ講義：2倍・3倍してそろえる加減法＆代入法",
+          rules: [
+            "係数がそろっていないときは、片方の式全体を2倍や3倍して係数をそろえよう（右辺も忘れずに掛ける！）。",
+            "$y = 2x + 1$ のように『$y =$ 〜』の形があるときは、もう一方の式の $y$ にそのまま入れ替える（代入法）と早い！",
+            "出た答えは2つの式の両方に当てはめて検算するとミスゼロ！"
+          ],
+          example: {
+            question: "$2x + y = 7,\\; y = x + 1$",
+            steps: ["$y = x + 1$ を式①へ代入：$2x + (x + 1) = 7$", "$3x = 6 \\rightarrow x = 2$、$y = 2 + 1 = 3$"],
+            answer: "x = 2, y = 3"
+          },
+          tip: "『$y =$ 〜』を見たら代入法、それ以外は係数をそろえて加減法！"
+        },
+        "3": {
+          title: "30秒直感ミニ講義：連立方程式の文章題（りんごとみかん・入場料）",
+          rules: [
+            "求めたい2つの数量を $x, y$ とおいて、「個数（人数）の合計の式」と「代金の合計の式」の2本を立てよう！",
+            "式①：$x + y = (\\text{合計の個数})$、式②：$(\\text{単価})x + (\\text{単価})y = (\\text{合計金額})$ が定番パターン！",
+            "式①を安い方の単価倍して式②からひくと、つるかめ算のようにスッキリ解けるよ！"
+          ],
+          example: {
+            question: "りんご(120円)とみかん(80円)を計5個で520円。各何個？",
+            steps: ["$x + y = 5$ と $120x + 80y = 520$", "式②−式①×80：$40x = 120 \\rightarrow x = 3,\\; y = 2$"],
+            answer: "x = 3, y = 2"
+          },
+          tip: "文章題は『数の合計』と『金額の合計』の2本の天秤を作ろう！"
+        }
+      }
+    },
+    {
+      id: "prob_treasure",
+      title: "トレジャー確率＆標本ラボ",
+      short_title: "トレジャー確率",
+      domain: "確率・樹形図・さいころ・余事象・標本調査",
+      global_name: "MathGameProbTreasure",
+      icon: "🎲",
+      color: "#06b6d4",
+      accent: "#22d3ee",
+      tagline: "さいころ・コイン・玉・捕獲再捕獲ラボで確率＆標本調査を攻略！",
+      description: "36マス表・袋の玉・硬貨の樹形図・池の魚を推定する標本調査まで！ビジュアル実験室で確率を直感マスター！",
+      controls: "実験ビジュアルと条件を確認して、既約分数や推定匹数を4択から選ぼう！",
+      levels: LEVEL_META,
+      mini_lessons: {
+        "0": {
+          title: "30秒直感ミニ講義：確率の超基本（さいころ＆袋の玉）",
+          rules: [
+            "確率の公式はたった1つ：$\\text{確率} = \\frac{\\text{あてはまる場合の数}}{\\text{起こりうるすべての場合の数}}$！",
+            "さいころ1個のすべての場合の数は $6$ 通り、袋の玉は「全部の玉の合計」が分母になるよ。",
+            "分数は必ずそれ以上われない形（既約分数）まで約分しよう！"
+          ],
+          example: {
+            question: "さいころ1個で偶数の目が出る確率は？",
+            steps: ["偶数は 2, 4, 6 の3通り、全部で6通り", "$\\frac{3}{6}$ を3で約分して $\\frac{1}{2}$"],
+            answer: "$\\frac{1}{2}$"
+          },
+          tip: "『あてはまる数 ÷ 全部の数』を出したら、必ず約分チェック！"
+        },
+        "1": {
+          title: "30秒直感ミニ講義：硬貨の樹形図＆袋から2個同時ドロー",
+          rules: [
+            "硬貨2枚は $2 \\times 2 = 4$ 通り、硬貨3枚は $2 \\times 2 \\times 2 = 8$ 通り！樹形図で数えモレなし！",
+            "袋から2個『同時に』引くときは、順番を区別しない組み合わせ（例：5個から2個なら $\\frac{5 \\times 4}{2} = 10$ 通り）で数えるよ。",
+            "玉は同じ色でも『赤1・赤2』のように区別して数えるのが鉄則！"
+          ],
+          example: {
+            question: "硬貨を3枚投げるとき、表が2枚・裏が1枚の確率は？",
+            steps: ["全8通りのうち (表,表,裏)(表,裏,表)(裏,表,表) の3通り", "確率は $\\frac{3}{8}$"],
+            answer: "$\\frac{3}{8}$"
+          },
+          tip: "同じ色の玉も『番号シールを貼って区別』すると間違いゼロ！"
+        },
+        "2": {
+          title: "30秒直感ミニ講義：さいころ2個（36マス表）＆余事象ワザ",
+          rules: [
+            "大小2つのさいころを投げると、全部で $6 \\times 6 = 36$ 通り！6×6マス表で数えると超正確！",
+            "『少なくとも1つは〜』を見たら余事象（反対の確率を $1$ からひく）が超便利！",
+            "例：『少なくとも1つは6』$= 1 - (\\text{両方6以外}) = 1 - \\frac{25}{36} = \\frac{11}{36}$！"
+          ],
+          example: {
+            question: "大小2つのさいころで目の和が7になる確率は？",
+            steps: ["(1,6)(2,5)(3,4)(4,3)(5,2)(6,1) の6通り", "$\\frac{6}{36} = \\frac{1}{6}$"],
+            answer: "$\\frac{1}{6}$"
+          },
+          tip: "『少なくとも〜』は『1 − (ぜんぶダメの確率)』で一瞬！"
+        },
+        "3": {
+          title: "30秒直感ミニ講義：中3 標本調査（捕獲再捕獲法）",
+          rules: [
+            "池の魚全部を数える代わりに、一部の標本から全体の数を推定するのが『標本調査』だよ！",
+            "比例式：$\\text{全体 } x : \\text{印つき全部} = \\text{再捕獲数} : \\text{再捕獲中の印つき}$！",
+            "式にすると $x = \\frac{\\text{印つき全部} \\times \\text{再捕獲数}}{\\text{再捕獲中の印つき}}$ で全体の推定数が求まるよ！"
+          ],
+          example: {
+            question: "印つき40匹を放し、50匹捕まえたら印つきが5匹。全体は約何匹？",
+            steps: ["$x : 40 = 50 : 5$（印つきは全体の $\\frac{5}{50} = \\frac{1}{10}$）", "$x = 40 \\times 10 = 400$ 匹"],
+            answer: "$400$匹"
+          },
+          tip: "『印つきが全体の何分の1か』を見ると暗算でも解けるよ！"
+        }
+      }
+    },
+    {
+      id: "data_detective",
+      title: "データ探偵：代表値＆箱ひげミステリー",
+      short_title: "データ探偵",
+      domain: "平均・中央値・最頻値・ヒストグラム・四分位数・箱ひげ図",
+      global_name: "MathGameDataDetective",
+      icon: "📊",
+      color: "#ec4899",
+      accent: "#f472b6",
+      tagline: "データ事件簿から代表値・度数・四分位数＆箱ひげ図の謎を解け！",
+      description: "平均値・中央値・最頻値・相対度数から、新学習指導要領の四分位数・箱ひげ図までを探偵ミッションで完全攻略！",
+      controls: "事件データの表・ヒストグラム・箱ひげ図を推理して、正しい答えを選ぼう！",
+      levels: LEVEL_META,
+      mini_lessons: {
+        "0": {
+          title: "30秒直感ミニ講義：平均値・中央値・範囲の3点セット",
+          rules: [
+            "平均値 $= \\frac{\\text{データの合計}}{\\text{データの個数}}$（全員で均等に分けたときの値）！",
+            "中央値（メジアン）＝データを小さい順に並べたときの『ど真ん中の値』！",
+            "範囲（レンジ）$= \\text{最大値} - \\text{最小値}$（データの散らばりの幅）！"
+          ],
+          example: {
+            question: "データ $[4, 10, 6, 8, 2]$ の中央値と範囲は？",
+            steps: ["小さい順に並べ替え：$[2, 4, 6, 8, 10]$ → ど真ん中は $6$", "範囲 $= 10 - 2 = 8$"],
+            answer: "中央値 6・範囲 8"
+          },
+          tip: "中央値を求めるときは、まず『小さい順に並べかえる』のを忘れずに！"
+        },
+        "1": {
+          title: "30秒直感ミニ講義：最頻値＆ヒストグラム（度数・相対度数）",
+          rules: [
+            "最頻値（モード）＝データの中で『一番たくさん出てくる値（または度数が最大の階級）』！",
+            "度数＝各階級に入っているデータの個数（棒グラフの高さ）！",
+            "相対度数 $= \\frac{\\text{その階級の度数}}{\\text{度数の合計}}$（全体に対する割合を小数で表すよ！）。"
+          ],
+          example: {
+            question: "全体20人のうち、ある階級の度数が5人のとき相対度数は？",
+            steps: ["相対度数 $= 5 \\div 20$", "$5 \\div 20 = 0.25$"],
+            answer: "$0.25$"
+          },
+          tip: "相対度数は全部の階級を足すと必ず $1.00$ になるよ！"
+        },
+        "2": {
+          title: "30秒直感ミニ講義：日本の新指導要領・四分位数（Q1・Q2・Q3）",
+          rules: [
+            "データを小さい順に並べ、全体の真ん中が『第2四分位数 ($Q_2$＝中央値)』！",
+            "奇数個なら真ん中の1個を除いて前半・後半に分け、偶数個ならそのまま半分ずつに分けるよ！",
+            "前半の中央値が『第1四分位数 ($Q_1$)』、後半の中央値が『第3四分位数 ($Q_3$)』、四分位範囲 $= Q_3 - Q_1$！"
+          ],
+          example: {
+            question: "$[2, 4, 6, 8, 10, 12, 14]$（7個）の $Q_1, Q_2, Q_3$ は？",
+            steps: ["真ん中の $8$ が $Q_2$（奇数個なので8を除いて前半 $[2,4,6]$・後半 $[10,12,14]$）", "$Q_1 = 4,\\; Q_3 = 12$、四分位範囲 $= 12 - 4 = 8$"],
+            answer: "$Q_1=4, Q_2=8, Q_3=12$"
+          },
+          tip: "奇数個のときは『真ん中($Q_2$)を除いて』前半と後半の中央値をとるよ！"
+        },
+        "3": {
+          title: "30秒直感ミニ講義：箱ひげ図の5数要約＆読み取り総合",
+          rules: [
+            "箱ひげ図は左から順に『最小値 — $Q_1$ — $Q_2$(箱の中の線) — $Q_3$ — 最大値』の5つの数を表すよ！",
+            "箱の長さ $= Q_3 - Q_1$（四分位範囲）で、真ん中50%のデータがここにギュッと集まっている！",
+            "ひげの左端から右端までの長さ $= \\text{最大値} - \\text{最小値}$（全体の範囲）！"
+          ],
+          example: {
+            question: "最小10、$Q_1=18$、$Q_2=25$、$Q_3=32$、最大45 の四分位範囲は？",
+            steps: ["四分位範囲は『箱の幅』$= Q_3 - Q_1$", "$32 - 18 = 14$"],
+            answer: "$14$"
+          },
+          tip: "箱の左端が $Q_1$、中の線が $Q_2$、右端が $Q_3$！四分位範囲は『箱の幅』！"
+        }
+      }
+    },
+    {
+      id: "solid_factory",
+      title: "立体クラフト＆相似ファクトリー",
+      short_title: "立体クラフト",
+      domain: "空間図形・柱/錐/球の体積表面積・相似比/面積比/体積比",
+      global_name: "MathGameSolidFactory",
+      icon: "🧊",
+      color: "#14b8a6",
+      accent: "#2dd4bf",
+      tagline: "柱・錐・球の体積と表面積＆相似の2乗・3乗比をクラフト攻略！",
+      description: "直方体・円柱・角錐・円錐・球の設計図から体積や表面積を計算！Lv.3では相似比→面積比・体積比ファクトリーに挑戦！",
+      controls: "立体の設計図と寸法を見て、正しい体積・表面積・比を4択から選ぼう！",
+      levels: LEVEL_META,
+      mini_lessons: {
+        "0": {
+          title: "30秒直感ミニ講義：直方体・角柱の体積と表面積",
+          rules: [
+            "柱の体積はぜんぶ共通：$\\text{底面積} \\times \\text{高さ}$！（直方体なら たて×よこ×高さ）",
+            "直方体の表面積は6つの面の合計：$2 \\times (ab + bc + ca)$（同じ面が2枚ずつ！）。",
+            "体積の単位は $\\text{cm}^3$、表面積の単位は $\\text{cm}^2$ だよ！"
+          ],
+          example: {
+            question: "たて $3\\text{cm}$、よこ $4\\text{cm}$、高さ $5\\text{cm}$ の直方体の体積は？",
+            steps: ["底面積 $= 3 \\times 4 = 12$", "体積 $= 12 \\times 5 = 60\\text{ cm}^3$"],
+            answer: "$60\\text{ cm}^3$"
+          },
+          tip: "柱の体積はいつでも『底面積 × 高さ』のワンパターン！"
+        },
+        "1": {
+          title: "30秒直感ミニ講義：円柱と角錐（とがった立体は × 1/3！）",
+          rules: [
+            "円柱の体積 $= \\pi r^2 h$、表面積 $= 2\\pi r^2 + 2\\pi r h$（上下の円2つ＋ぐるっと側面）！",
+            "角錐・円錐のように先がとがった『錐』の体積は、必ず柱の $\\frac{1}{3}$ 倍！",
+            "正四角錐の体積 $= \\frac{1}{3} \\times (\\text{1辺})^2 \\times \\text{高さ}$！"
+          ],
+          example: {
+            question: "底面が1辺 $6\\text{cm}$ の正方形、高さ $5\\text{cm}$ の正四角錐の体積は？",
+            steps: ["底面積 $= 6 \\times 6 = 36$", "錐なので $\\times \\frac{1}{3}$：$\\frac{1}{3} \\times 36 \\times 5 = 60\\text{ cm}^3$"],
+            answer: "$60\\text{ cm}^3$"
+          },
+          tip: "先がとがっていたら『最後に $\\frac{1}{3}$ をかける』のを絶対に忘れない！"
+        },
+        "2": {
+          title: "30秒直感ミニ講義：円錐の必殺公式＆球の語呂合わせ",
+          rules: [
+            "円錐の体積 $= \\frac{1}{3} \\pi r^2 h$、円錐の側面積は裏ワザ公式『母線 $\\times$ 半径 $\\times \\pi$』で一発！",
+            "球の表面積 $= 4\\pi r^2$（語呂：『心配($4\\pi$)アール2乗』）！",
+            "球の体積 $= \\frac{4}{3}\\pi r^3$（語呂：『身の上($\\frac{4}{3}$)に心配アール3乗』）！"
+          ],
+          example: {
+            question: "底面の半径 $3\\text{cm}$、母線 $5\\text{cm}$ の円錐の側面積は？",
+            steps: ["裏ワザ公式：側面積 $= \\text{母線} \\times \\text{半径} \\times \\pi$", "$5 \\times 3 \\times \\pi = 15\\pi\\text{ cm}^2$"],
+            answer: "$15\\pi\\text{ cm}^2$"
+          },
+          tip: "円錐の側面積は『母線×半径×π』、球は『心配アール2乗・身の上に心配アール3乗』！"
+        },
+        "3": {
+          title: "30秒直感ミニ講義：相似比 $m:n$ → 面積比 $m^2:n^2$・体積比 $m^3:n^3$",
+          rules: [
+            "相似比（長さの比）が $m : n$ のとき、面積比は2乗の $m^2 : n^2$ になるよ！",
+            "立体の体積比は3乗の $m^3 : n^3$ になるよ！（長さ2倍なら面積4倍・体積8倍！）",
+            "大きい方の面積・体積を求めるときは、小さい方に $\\frac{n^2}{m^2}$ や $\\frac{n^3}{m^3}$ をかけるだけ！"
+          ],
+          example: {
+            question: "相似比が $2 : 3$ の2つの立体の体積比は？",
+            steps: ["体積比は相似比の3乗：$2^3 : 3^3$", "$8 : 27$"],
+            answer: "$8 : 27$"
+          },
+          tip: "長さは1乗、面積は2乗($\\text{cm}^2$)、体積は3乗($\\text{cm}^3$)と単位の指数で覚えよう！"
+        }
+      }
     }
   ];
 
   var GAMES_BY_ID = {};
   GAMES_CATALOG.forEach(function (g) { GAMES_BY_ID[g.id] = g; });
+
+  // ==========================================================================
+  // Full 22-Chapter Junior High Math Curriculum-to-Game Map (中1:7 / 中2:7 / 中3:8)
+  // ==========================================================================
+  var CURRICULUM_GAME_MAP = [
+    {
+      grade: 1,
+      grade_title: "中学1年（全7章）",
+      chapters: [
+        { chapter_num: 1, title: "正の数と負の数", game_id: "elevator", level: 1, tag: "🛗 エレベーター" },
+        { chapter_num: 2, title: "文字と式", game_id: "algebra_drop", level: 1, tag: "🧩 ブロック合体" },
+        { chapter_num: 3, title: "一次方程式", game_id: "balance", level: 1, tag: "⚖️ 天秤マジック" },
+        { chapter_num: 4, title: "比例と反比例", game_id: "graph_shooter", level: 1, tag: "🎯 グラフレーザー" },
+        { chapter_num: 5, title: "平面図形（作図・おうぎ形）", game_id: "geometry_bridge", level: 1, tag: "🌉 図形ブリッジ" },
+        { chapter_num: 6, title: "空間図形（柱・錐・球）", game_id: "solid_factory", level: 1, tag: "🧊 立体クラフト" },
+        { chapter_num: 7, title: "データの分析と活用（度数・代表値）", game_id: "data_detective", level: 1, tag: "📊 データ探偵" }
+      ]
+    },
+    {
+      grade: 2,
+      grade_title: "中学2年（全7章）",
+      chapters: [
+        { chapter_num: 1, title: "式の計算（多項式・単項式）", game_id: "algebra_drop", level: 2, tag: "🧩 ブロック合体" },
+        { chapter_num: 2, title: "連立方程式", game_id: "double_balance", level: 2, tag: "⚖️ ダブル天秤" },
+        { chapter_num: 3, title: "一次関数", game_id: "graph_shooter", level: 2, tag: "🎯 グラフレーザー" },
+        { chapter_num: 4, title: "平行と合同", game_id: "geometry_bridge", level: 2, tag: "🌉 図形ブリッジ" },
+        { chapter_num: 5, title: "三角形と四角形", game_id: "geometry_bridge", level: 2, tag: "🌉 図形ブリッジ" },
+        { chapter_num: 6, title: "確率", game_id: "prob_treasure", level: 2, tag: "🎲 トレジャー確率" },
+        { chapter_num: 7, title: "データの比較（四分位数・箱ひげ図）", game_id: "data_detective", level: 2, tag: "📊 データ探偵" }
+      ]
+    },
+    {
+      grade: 3,
+      grade_title: "中学3年（全8章）",
+      chapters: [
+        { chapter_num: 1, title: "多項式（展開と因数分解）", game_id: "algebra_drop", level: 3, tag: "🧩 ブロック合体" },
+        { chapter_num: 2, title: "平方根", game_id: "boss_rpg", level: 3, tag: "⚔️ 計算ボスRPG" },
+        { chapter_num: 3, title: "二次方程式", game_id: "boss_rpg", level: 3, tag: "⚔️ 計算ボスRPG" },
+        { chapter_num: 4, title: "関数 y = ax²", game_id: "graph_shooter", level: 3, tag: "🎯 グラフレーザー" },
+        { chapter_num: 5, title: "相似な図形（相似条件・面積比・体積比）", game_id: "solid_factory", level: 3, tag: "🧊 立体クラフト" },
+        { chapter_num: 6, title: "円の性質（円周角の定理）", game_id: "geometry_bridge", level: 3, tag: "🌉 図形ブリッジ" },
+        { chapter_num: 7, title: "三平方の定理", game_id: "geometry_bridge", level: 3, tag: "🌉 図形ブリッジ" },
+        { chapter_num: 8, title: "標本調査", game_id: "prob_treasure", level: 3, tag: "🎲 トレジャー確率" }
+      ]
+    }
+  ];
+
+  function getCurriculumGameMap() {
+    return deepClone(CURRICULUM_GAME_MAP);
+  }
 
   // ==========================================================================
   // Game 1: elevator (プラス・マイナスエレベーター)
@@ -1205,9 +1602,21 @@
   // Game 3: graph_shooter (グラフ・レーザーシューター)
   // ==========================================================================
   function curveLatticePoints(funcType, a, b) {
+    var pts = [];
+    if (funcType === "inverse") {
+      var aInt = Math.trunc(a);
+      for (var xi = -6; xi <= 6; xi++) {
+        if (xi !== 0 && aInt % xi === 0) {
+          var yi = Math.trunc(aInt / xi);
+          if (yi >= -6 && yi <= 6) {
+            pts.push([xi, yi]);
+          }
+        }
+      }
+      return pts;
+    }
     var fa = Frac.from(a);
     var fb = Frac.from(b);
-    var pts = [];
     for (var x = -6; x <= 6; x++) {
       var yFr = funcType === "quadratic"
         ? fa.mul(x * x)
@@ -1231,13 +1640,23 @@
       topic = "比例のグラフ（正の傾き）";
       hint = "原点 (0, 0) から右に1すすんで上にいくつ上がるか数えよう！";
     } else if (level === 1) {
-      funcType = "proportion";
-      aOptions = [-3, -2, -1, -0.5, 0.5, 1, 2, 3];
-      bOptions = [0];
-      targetA = rng.choice(aOptions);
-      targetB = 0;
-      topic = "比例のグラフ（負・分数あり）";
-      hint = "右上がりなら a > 0、右下がりなら a < 0！ターゲットの y÷x で一発だよ！";
+      if (rng.random() < 0.5) {
+        funcType = "inverse";
+        aOptions = [-6, -4, -3, -2, 2, 3, 4, 6];
+        bOptions = [0];
+        targetA = rng.choice(aOptions);
+        targetB = 0;
+        topic = "反比例のグラフ y = a/x";
+        hint = "反比例ではターゲットの座標の積 x × y = a がいつでも一定だよ！";
+      } else {
+        funcType = "proportion";
+        aOptions = [-3, -2, -1, -0.5, 0.5, 1, 2, 3];
+        bOptions = [0];
+        targetA = rng.choice(aOptions);
+        targetB = 0;
+        topic = "比例のグラフ（負・分数あり）";
+        hint = "右上がりなら a > 0、右下がりなら a < 0！ターゲットの y÷x で一発だよ！";
+      }
     } else if (level === 2) {
       funcType = "linear";
       aOptions = [-2, -1, -0.5, 0.5, 1, 2, 3];
@@ -1284,7 +1703,18 @@
     };
 
     var targets;
-    if (funcType === "quadratic") {
+    if (funcType === "inverse") {
+      var invPosX = nonzeroPts.filter(function (p) { return p[0] > 0; });
+      var invNegX = nonzeroPts.filter(function (p) { return p[0] < 0; });
+      if (invPosX.length >= 2 && invNegX.length >= 1) {
+        var invChosen = rng.random() < 0.5
+          ? rng.sample(invPosX, 2).concat([rng.choice(invNegX)])
+          : [rng.choice(invPosX)].concat(rng.sample(invNegX, 2));
+        targets = sortByX(invChosen);
+      } else {
+        targets = sortByX(rng.sample(nonzeroPts, Math.min(3, nonzeroPts.length)));
+      }
+    } else if (funcType === "quadratic") {
       if (nonzeroPts.length >= 3) {
         var posX = nonzeroPts.filter(function (p) { return p[0] > 0; });
         var negX = nonzeroPts.filter(function (p) { return p[0] < 0; });
@@ -1319,7 +1749,11 @@
 
     var samplePt = targets.find(function (p) { return p[0] !== 0; }) || targets[0];
     var expl;
-    if (funcType === "quadratic") {
+    if (funcType === "inverse") {
+      expl = "反比例 $y = \\frac{a}{x}$ に点 $(" + samplePt[0] + ", " + samplePt[1] + ")$ を代入すると、" +
+        "$a = x \\times y = " + samplePt[0] + " \\times " + fmtSignedNum(samplePt[1]) + " = " + Math.trunc(targetA) + "$。" +
+        "よって " + eqDisp + " です。";
+    } else if (funcType === "quadratic") {
       expl = "点 $(" + samplePt[0] + ", " + samplePt[1] + ")$ を $y = ax^2$ に代入すると $" +
         samplePt[1] + " = a \\times (" + samplePt[0] + ")^2 = " + (samplePt[0] * samplePt[0]) + "a$ より $a = " +
         fmtFracRaw(targetA) + "$。よって " + eqDisp + " です。";
@@ -1829,18 +2263,257 @@
     };
   }
 
+  function genGeoConstruction(level, rng) {
+    var bank = [
+      {
+        kind: "perp_bisector",
+        label: "線分ABの垂直二等分線",
+        topic: "基本の作図（垂直二等分線）",
+        prompt: "2点 $A, B$ から等しい距離にある点の集まりを作る基本の作図はどれ？",
+        hint: "2点 $A, B$ の真ん中を垂直に通る線を思い出そう！",
+        explanation: "線分 $AB$ の垂直二等分線上の点は、2点 $A, B$ からつねに等しい距離（$PA = PB$）にあります。",
+        expected: "線分ABの垂直二等分線",
+        distractors: ["角の二等分線", "点Pから直線ℓへの垂線", "平行線の作図"]
+      },
+      {
+        kind: "perp_bisector",
+        label: "線分ABの中点Mの作図",
+        topic: "基本の作図（垂直二等分線）",
+        prompt: "定規（目盛りなし）とコンパスだけで線分 $AB$ の中点 $M$ を見つける作図は？",
+        hint: "線分 $AB$ をちょうど半分に垂直に切る線をひこう！",
+        explanation: "線分 $AB$ の垂直二等分線と線分 $AB$ との交点が、ちょうど真ん中の中点 $M$ になります。",
+        expected: "線分ABの垂直二等分線をひく",
+        distractors: ["点Aを通る垂線をひく", "角の二等分線をひく", "線分ABの延長線をひく"]
+      },
+      {
+        kind: "perp_bisector",
+        label: "垂直二等分線の性質 PA = PB",
+        topic: "基本の作図（垂直二等分線）",
+        prompt: "線分 $AB$ の垂直二等分線上に点 $P$ をとるとき、必ず成り立つ関係は？",
+        hint: "垂直二等分線は2点 $A, B$ から同じ距離にある点の集まりだよ！",
+        explanation: "垂直二等分線上のどんな点 $P$ をとっても、$PA = PB$（二等辺三角形）が必ず成り立ちます。",
+        expected: "$PA = PB$",
+        distractors: ["$PA = AB$", "$\\angle APB = 90^\\circ$", "$PA + PB = AB$"]
+      },
+      {
+        kind: "angle_bisector",
+        label: "∠AOBの二等分線",
+        topic: "基本の作図（角の二等分線）",
+        prompt: "$\\angle AOB$ の2辺 $OA, OB$ から等しい距離にある点の集まりを作る作図は？",
+        hint: "2つの辺（半直線）にはさまれた角を半分に分ける線だよ！",
+        explanation: "角の二等分線上の点は、角をつくる2辺 $OA, OB$ からつねに等しい距離にあります。",
+        expected: "∠AOBの角の二等分線",
+        distractors: ["線分ABの垂直二等分線", "点Oを通る垂線", "円の接線"]
+      },
+      {
+        kind: "angle_bisector",
+        label: "角の二等分線と角度",
+        topic: "基本の作図（角の二等分線）",
+        prompt: "$\\angle AOB = 60^\\circ$ の角の二等分線 $OP$ を作図したとき、$\\angle AOP$ は何度？",
+        hint: "角の二等分線は元の角をちょうど半分（$\\div 2$）にするよ！",
+        explanation: "角の二等分線は角を2等分するので、$\\angle AOP = 60^\\circ \\div 2 = 30^\\circ$ です。",
+        expected: "$30^\\circ$",
+        distractors: ["$60^\\circ$", "$45^\\circ$", "$15^\\circ$"]
+      },
+      {
+        kind: "perp_from_point",
+        label: "点Pから直線ℓへの垂線",
+        topic: "基本の作図（垂線）",
+        prompt: "直線 $\\ell$ の外にある点 $P$ から、直線 $\\ell$ まで最短距離で結ぶ線分の作図は？",
+        hint: "直線へ $90^\\circ$（直角）にまっすぐ下ろす線が最短だよ！",
+        explanation: "点 $P$ から直線 $\\ell$ に垂線をひいた交点 $H$ までの線分 $PH$ が最短距離（点と直線の距離）になります。",
+        expected: "点Pから直線ℓへの垂線",
+        distractors: ["線分Pℓの垂直二等分線", "角の二等分線", "点Pを通る平行線"]
+      },
+      {
+        kind: "perp_from_point",
+        label: "円の接線（半径に垂直）",
+        topic: "基本の作図（垂線・接線）",
+        prompt: "円 $O$ の周上の点 $T$ における接線を作図するには、半径 $OT$ に対して何をひく？",
+        hint: "円の接線は、接点を通る半径と必ず $90^\\circ$ で交わるよ！",
+        explanation: "円の接線は接点 $T$ を通る半径 $OT$ に垂直なので、点 $T$ を通り直線 $OT$ に垂直な線（垂線）を作図します。",
+        expected: "点Tを通り半径OTに垂直な垂線",
+        distractors: ["線分OTの垂直二等分線", "∠OTの角の二等分線", "点Oを通る平行線"]
+      }
+    ];
+    var item = rng.choice(bank);
+    var expected = item.expected;
+    var built = buildUniqueStrChoices(expected, item.distractors.slice(), rng, function (k) { return "作図案" + k; });
+    return {
+      id: uid("geo"),
+      diagram_type: "construction",
+      diagram_params: { kind: item.kind, label: item.label },
+      topic: item.topic,
+      prompt: item.prompt,
+      hint: item.hint,
+      explanation: item.explanation,
+      expected: expected,
+      choices: built.choices,
+      answer_index: built.answerIndex
+    };
+  }
+
+  function genGeoCongruenceSimilarity(level, rng) {
+    var congruenceItems = [
+      {
+        mode: "congruence",
+        condition_code: "SSS",
+        marks: { sides: [1, 2, 3], angles: [] },
+        topic: "三角形の合同条件",
+        prompt: "$\\triangle ABC$ と $\\triangle DEF$ で、$AB = DE,\\; BC = EF,\\; CA = FD$ のとき、成り立つ合同条件は？",
+        hint: "等しいとわかっているのは3つの『辺』だけだね！",
+        explanation: "3組の辺がそれぞれ等しいので、$\\triangle ABC \\equiv \\triangle DEF$ です。",
+        expected: "3組の辺がそれぞれ等しい"
+      },
+      {
+        mode: "congruence",
+        condition_code: "SAS",
+        marks: { sides: [1, 2], angles: ["between"] },
+        topic: "三角形の合同条件",
+        prompt: "$\\triangle ABC$ と $\\triangle DEF$ で、$AB = DE,\\; BC = EF,\\; \\angle B = \\angle E$ のとき、成り立つ合同条件は？",
+        hint: "$AB$ と $BC$ のちょうど『間にある角』が $\\angle B$ だよ！",
+        explanation: "2組の辺とその間の角がそれぞれ等しいので、$\\triangle ABC \\equiv \\triangle DEF$ です。",
+        expected: "2組の辺とその間の角がそれぞれ等しい"
+      },
+      {
+        mode: "congruence",
+        condition_code: "ASA",
+        marks: { sides: [1], angles: ["end1", "end2"] },
+        topic: "三角形の合同条件",
+        prompt: "$\\triangle ABC$ と $\\triangle DEF$ で、$BC = EF,\\; \\angle B = \\angle E,\\; \\angle C = \\angle F$ のとき、成り立つ合同条件は？",
+        hint: "辺 $BC$ の『両端の角』が $\\angle B$ と $\\angle C$ だね！",
+        explanation: "1組の辺とその両端の角がそれぞれ等しいので、$\\triangle ABC \\equiv \\triangle DEF$ です。",
+        expected: "1組の辺とその両端の角がそれぞれ等しい"
+      }
+    ];
+    var rightCongruenceItems = [
+      {
+        mode: "right_congruence",
+        condition_code: "RHS",
+        marks: { right_angle: true, hypotenuse: true, leg: true },
+        topic: "直角三角形の合同条件",
+        prompt: "$\\angle C = \\angle F = 90^\\circ$ の直角三角形で、斜辺 $AB = DE$ と他の1辺 $BC = EF$ が等しいときの合同条件は？",
+        hint: "直角三角形で『斜辺』と『他の1辺』が等しいときの専用条件だよ！",
+        explanation: "直角三角形の合同条件「斜辺と他の1辺がそれぞれ等しい」が成り立ちます。",
+        expected: "斜辺と他の1辺がそれぞれ等しい"
+      },
+      {
+        mode: "right_congruence",
+        condition_code: "RHA",
+        marks: { right_angle: true, hypotenuse: true, acute_angle: true },
+        topic: "直角三角形の合同条件",
+        prompt: "$\\angle C = \\angle F = 90^\\circ$ の直角三角形で、斜辺 $AB = DE$ と1つの鋭角 $\\angle A = \\angle D$ が等しいときの合同条件は？",
+        hint: "直角三角形で『斜辺』と『1つの鋭角』が等しいときの専用条件だよ！",
+        explanation: "直角三角形の合同条件「斜辺と1つの鋭角がそれぞれ等しい」が成り立ちます。",
+        expected: "斜辺と1つの鋭角がそれぞれ等しい"
+      }
+    ];
+    var similarityItems = [
+      {
+        mode: "similarity",
+        condition_code: "AA",
+        marks: { angles: [1, 2], ratio: "2:3" },
+        topic: "三角形の相似条件",
+        prompt: "$\\triangle ABC$ と $\\triangle DEF$ で、$\\angle A = \\angle D,\\; \\angle B = \\angle E$ のとき、成り立つ相似条件は？",
+        hint: "角が2つ等しければ、残りの角も自動的に等しくなって形が同じ（相似）になるよ！",
+        explanation: "相似条件「2組の角がそれぞれ等しい」より $\\triangle ABC \\sim \\triangle DEF$ です。",
+        expected: "2組の角がそれぞれ等しい"
+      },
+      {
+        mode: "similarity",
+        condition_code: "SIM_SAS",
+        marks: { sides_ratio: [1, 2], angles: ["between"], ratio: "1:2" },
+        topic: "三角形の相似条件",
+        prompt: "$\\triangle ABC$ と $\\triangle DEF$ で、$AB:DE = BC:EF = 1:2$ かつ $\\angle B = \\angle E$ のとき、成り立つ相似条件は？",
+        hint: "2組の辺の『比』とその『間の角』が等しいね！",
+        explanation: "相似条件「2組の辺の比とその間の角がそれぞれ等しい」より $\\triangle ABC \\sim \\triangle DEF$ です。",
+        expected: "2組の辺の比とその間の角がそれぞれ等しい"
+      },
+      {
+        mode: "similarity",
+        condition_code: "SIM_SSS",
+        marks: { sides_ratio: [1, 2, 3], ratio: "2:3" },
+        topic: "三角形の相似条件",
+        prompt: "$\\triangle ABC$ と $\\triangle DEF$ で、$AB:DE = BC:EF = CA:FD = 2:3$ のとき、成り立つ相似条件は？",
+        hint: "3つの辺の『比』がすべて等しいときの相似条件だよ！",
+        explanation: "相似条件「3組の辺の比がすべて等しい」より $\\triangle ABC \\sim \\triangle DEF$ です。",
+        expected: "3組の辺の比がすべて等しい"
+      }
+    ];
+
+    var item, pool;
+    if (level <= 2) {
+      item = rng.choice(congruenceItems.concat(rightCongruenceItems));
+      pool = [
+        "3組の辺がそれぞれ等しい",
+        "2組の辺とその間の角がそれぞれ等しい",
+        "1組の辺とその両端の角がそれぞれ等しい",
+        "斜辺と他の1辺がそれぞれ等しい",
+        "斜辺と1つの鋭角がそれぞれ等しい",
+        "3組の角がそれぞれ等しい"
+      ];
+    } else {
+      item = rng.choice(similarityItems);
+      pool = [
+        "2組の角がそれぞれ等しい",
+        "2組の辺の比とその間の角がそれぞれ等しい",
+        "3組の辺の比がすべて等しい",
+        "1組の辺の比とその両端の角がそれぞれ等しい",
+        "斜辺と他の1辺がそれぞれ等しい"
+      ];
+    }
+
+    var expected = item.expected;
+    var distractors = pool.filter(function (c) { return c !== expected; });
+    rng.shuffle(distractors);
+    var built = buildUniqueStrChoices(expected, distractors, rng, function (k) { return "条件" + k; });
+
+    return {
+      id: uid("geo"),
+      diagram_type: "congruence_similarity",
+      diagram_params: {
+        mode: item.mode,
+        condition_code: item.condition_code,
+        marks: deepClone(item.marks)
+      },
+      topic: item.topic,
+      prompt: item.prompt,
+      hint: item.hint,
+      explanation: item.explanation,
+      expected: expected,
+      choices: built.choices,
+      answer_index: built.answerIndex
+    };
+  }
+
   function genGeometryBridge(level, rng) {
     var kind;
-    if (level === 0) kind = rng.choice(["triangle_angle", "parallel_angles", "sector_arc"]);
-    else if (level === 1) kind = rng.choice(["sector_arc", "triangle_angle", "parallel_angles"]);
-    else if (level === 2) kind = rng.choice(["parallel_angles", "triangle_angle", "polygon_sum"]);
-    else kind = rng.choice(["inscribed_angle", "pythagoras", "pythagoras", "inscribed_angle", "polygon_sum", "sector_arc"]);
+    if (level === 0) {
+      kind = rng.choice(["triangle_angle", "parallel_angles", "sector_arc"]);
+    } else if (level === 1) {
+      kind = rng.choice(["sector_arc", "triangle_angle", "parallel_angles", "construction", "construction"]);
+    } else if (level === 2) {
+      kind = rng.choice(["parallel_angles", "triangle_angle", "polygon_sum", "construction", "congruence_similarity", "congruence_similarity"]);
+    } else {
+      kind = rng.choice([
+        "inscribed_angle",
+        "pythagoras",
+        "pythagoras",
+        "inscribed_angle",
+        "congruence_similarity",
+        "congruence_similarity",
+        "polygon_sum",
+        "sector_arc"
+      ]);
+    }
 
     if (kind === "triangle_angle") return genGeoTriangle(level, rng);
     if (kind === "parallel_angles") return genGeoParallel(level, rng);
     if (kind === "sector_arc") return genGeoSector(level, rng);
     if (kind === "polygon_sum") return genGeoPolygon(level, rng);
     if (kind === "inscribed_angle") return genGeoInscribed(rng);
+    if (kind === "construction") return genGeoConstruction(level, rng);
+    if (kind === "congruence_similarity") return genGeoCongruenceSimilarity(level, rng);
     return genGeoPythagoras(rng);
   }
 
@@ -2350,13 +3023,1215 @@
     return genBossLv3(rng);
   }
 
+  // ==========================================================================
+  // Game 7: double_balance (⚖️ ダブル天秤：連立方程式パズル)
+  // ==========================================================================
+  function fmtSimEq(a, b, c) {
+    return "$" + fmtPolyXycRaw(a, b, 0) + " = " + c + "$";
+  }
+
+  function fmtCoefVar(coef, varName) {
+    if (coef === 1) return varName;
+    if (coef === -1) return "-" + varName;
+    return coef + varName;
+  }
+
+  function genDoubleBalance(level, rng) {
+    var itemXLabel = "🍎 x";
+    var itemYLabel = "🍊 y";
+    var solX, solY, a1, b1, c1, a2, b2, c2, disp1, disp2, rcoef, rrhs, elimStep, topic, prompt, hint, expl;
+
+    if (level === 0) {
+      solX = rng.randint(2, 8);
+      var yPool0 = [1, 2, 3, 4, 5, 6].filter(function (v) { return v !== solX; });
+      solY = rng.choice(yPool0);
+      a1 = rng.choice([1, 1, 2]);
+      a2 = 1;
+      b1 = 1;
+      b2 = -1;
+      c1 = a1 * solX + b1 * solY;
+      c2 = a2 * solX + b2 * solY;
+      disp1 = fmtSimEq(a1, b1, c1);
+      disp2 = fmtSimEq(a2, b2, c2);
+      rcoef = a1 + a2;
+      rrhs = c1 + c2;
+      elimStep = {
+        op_label: "式① ＋ 式② で y を消す！",
+        op_desc: "＋y と −y をそのまま足すと 0 になって y が消えるよ！",
+        result_var: "x",
+        result_coef: rcoef,
+        result_rhs: rrhs,
+        result_val: solX,
+        result_display: "$" + fmtCoefVar(rcoef, "x") + " = " + rrhs + " \\rightarrow x = " + solX + "$"
+      };
+      topic = "連立方程式（たして消去・超基礎）";
+      prompt = "2つの天秤 " + disp1 + " と " + disp2 + " がつり合う $x, y$ の組み合わせは？";
+      hint = "式①と式②をそのまま足すと $+y$ と $-y$ が消えて $x$ だけの式になるよ！";
+      expl = "式①＋式②より $" + fmtCoefVar(rcoef, "x") + " = " + rrhs + " \\rightarrow x = " + solX + "$。" +
+        "式①に代入して $" + (a1 * solX) + " + y = " + c1 + " \\rightarrow y = " + solY + "$ です。";
+    } else if (level === 1) {
+      solX = rng.randint(1, 7);
+      var yPool1 = [1, 2, 3, 4, 5, 6].filter(function (v) { return v !== solX; });
+      solY = rng.choice(yPool1);
+      var pattern = rng.choice(["sub_y", "sub_x", "add_y"]);
+      if (pattern === "sub_y") {
+        a2 = rng.randint(1, 2);
+        a1 = a2 + rng.randint(1, 3);
+        b1 = 1;
+        b2 = 1;
+        c1 = a1 * solX + b1 * solY;
+        c2 = a2 * solX + b2 * solY;
+        rcoef = a1 - a2;
+        rrhs = c1 - c2;
+        elimStep = {
+          op_label: "式① − 式② で y を消す！",
+          op_desc: "どちらも ＋y なので、式①から式②をひくと y が消えるよ！",
+          result_var: "x",
+          result_coef: rcoef,
+          result_rhs: rrhs,
+          result_val: solX,
+          result_display: "$" + fmtCoefVar(rcoef, "x") + " = " + rrhs + " \\rightarrow x = " + solX + "$"
+        };
+        hint = "どちらも $+y$ がそろっているので、式①から式②をひいて $y$ を消そう！";
+        expl = "式①−式②より $" + fmtCoefVar(rcoef, "x") + " = " + rrhs + " \\rightarrow x = " + solX + "$。" +
+          "式②に代入して $y = " + c2 + " - " + (a2 * solX) + " = " + solY + "$ です。";
+      } else if (pattern === "sub_x") {
+        b2 = rng.randint(1, 2);
+        b1 = b2 + rng.randint(1, 3);
+        a1 = 1;
+        a2 = 1;
+        c1 = a1 * solX + b1 * solY;
+        c2 = a2 * solX + b2 * solY;
+        rcoef = b1 - b2;
+        rrhs = c1 - c2;
+        elimStep = {
+          op_label: "式① − 式② で x を消す！",
+          op_desc: "どちらも ＋x なので、式①から式②をひくと x が消えるよ！",
+          result_var: "y",
+          result_coef: rcoef,
+          result_rhs: rrhs,
+          result_val: solY,
+          result_display: "$" + fmtCoefVar(rcoef, "y") + " = " + rrhs + " \\rightarrow y = " + solY + "$"
+        };
+        hint = "どちらも $x$ がそろっているので、式①から式②をひいて $x$ を消そう！";
+        expl = "式①−式②より $" + fmtCoefVar(rcoef, "y") + " = " + rrhs + " \\rightarrow y = " + solY + "$。" +
+          "式②に代入して $x = " + c2 + " - " + (b2 * solY) + " = " + solX + "$ です。";
+      } else {
+        a1 = rng.randint(2, 4);
+        a2 = rng.randint(1, 3);
+        b1 = -1;
+        b2 = 1;
+        c1 = a1 * solX + b1 * solY;
+        c2 = a2 * solX + b2 * solY;
+        rcoef = a1 + a2;
+        rrhs = c1 + c2;
+        elimStep = {
+          op_label: "式① ＋ 式② で y を消す！",
+          op_desc: "−y と ＋y の逆符号ペアなので、2式をたすと y が消えるよ！",
+          result_var: "x",
+          result_coef: rcoef,
+          result_rhs: rrhs,
+          result_val: solX,
+          result_display: "$" + fmtCoefVar(rcoef, "x") + " = " + rrhs + " \\rightarrow x = " + solX + "$"
+        };
+        hint = "$-y$ と $+y$ があるので、式①と式②を足して $y$ を消そう！";
+        expl = "式①＋式②より $" + fmtCoefVar(rcoef, "x") + " = " + rrhs + " \\rightarrow x = " + solX + "$。" +
+          "式②に代入して $y = " + c2 + " - " + (a2 * solX) + " = " + solY + "$ です。";
+      }
+      disp1 = fmtSimEq(a1, b1, c1);
+      disp2 = fmtSimEq(a2, b2, c2);
+      topic = "連立方程式（加減法の基本）";
+      prompt = "連立方程式 " + disp1 + "、" + disp2 + " の解はどれ？";
+    } else if (level === 2) {
+      var nzPool2 = [-4, -3, -2, -1, 1, 2, 3, 4, 5, 6];
+      solX = rng.choice(nzPool2);
+      solY = rng.choice(nzPool2.filter(function (v) { return v !== solX; }));
+      if (rng.random() < 0.6) {
+        var k = rng.choice([2, 3]);
+        var sameSign = rng.random() < 0.5;
+        b2 = 1;
+        b1 = sameSign ? k : -k;
+        for (var t2 = 0; t2 < 50; t2++) {
+          a2 = rng.choice([1, 2, 3]);
+          a1 = rng.choice([1, 2, 3, 4, 5]);
+          rcoef = sameSign ? (a1 - k * a2) : (a1 + k * a2);
+          if (rcoef !== 0) break;
+        }
+        c1 = a1 * solX + b1 * solY;
+        c2 = a2 * solX + b2 * solY;
+        disp1 = fmtSimEq(a1, b1, c1);
+        disp2 = fmtSimEq(a2, b2, c2);
+        rrhs = sameSign ? (c1 - k * c2) : (c1 + k * c2);
+        var opSym = sameSign ? "−" : "＋";
+        elimStep = {
+          op_label: "式① " + opSym + " 式②×" + k + " で y を消す！",
+          op_desc: "式②を " + k + " 倍して y の係数をそろえてから" + (sameSign ? "ひく" : "たす") + "よ！",
+          result_var: "x",
+          result_coef: rcoef,
+          result_rhs: rrhs,
+          result_val: solX,
+          result_display: "$" + fmtCoefVar(rcoef, "x") + " = " + rrhs + " \\rightarrow x = " + solX + "$"
+        };
+        topic = "連立方程式（係数をそろえる加減法）";
+        prompt = "連立方程式 " + disp1 + "、" + disp2 + " の解はどれ？";
+        hint = "式②全体を " + k + " 倍して $y$ の係数をそろえてから計算しよう！";
+        expl = "式②×" + k + " との加減より $" + fmtCoefVar(rcoef, "x") + " = " + rrhs + " \\rightarrow x = " + solX + "$。" +
+          "式②に代入して $y = " + c2 + " - " + a2 + " \\times " + fmtSignedNum(solX) + " = " + solY + "$ です。";
+      } else {
+        var m = rng.choice([1, 2, 3]);
+        var d = solY - m * solX;
+        for (var ts = 0; ts < 50; ts++) {
+          a1 = rng.choice([1, 2, 3]);
+          b1 = rng.choice([1, 2, -1]);
+          rcoef = a1 + b1 * m;
+          if (rcoef !== 0) break;
+        }
+        c1 = a1 * solX + b1 * solY;
+        a2 = -m;
+        b2 = 1;
+        c2 = d;
+        disp1 = fmtSimEq(a1, b1, c1);
+        var yRhs = fmtLinearSide(m, d);
+        disp2 = "$y = " + yRhs + "$";
+        rrhs = c1 - b1 * d;
+        elimStep = {
+          op_label: "式② (y = " + yRhs + ") を式①に代入！",
+          op_desc: "式①の y のかわりに式②の右辺をそのまま入れ替えるよ！",
+          result_var: "x",
+          result_coef: rcoef,
+          result_rhs: rrhs,
+          result_val: solX,
+          result_display: "$" + fmtCoefVar(rcoef, "x") + " = " + rrhs + " \\rightarrow x = " + solX + "$"
+        };
+        topic = "連立方程式（代入法）";
+        prompt = "代入法で解こう！ " + disp1 + "、" + disp2 + " の解はどれ？";
+        hint = "式①の $y$ のところに $(" + yRhs + ")$ を代入して $x$ を求めよう！";
+        expl = "$y = " + yRhs + "$ を式①に代入すると $" + fmtCoefVar(rcoef, "x") + " = " + rrhs + " \\rightarrow x = " + solX + "$。" +
+          "式②より $y = " + m + " \\times " + fmtSignedNum(solX) + " " + (d >= 0 ? "+" : "-") + " " + Math.abs(d) + " = " + solY + "$ です。";
+      }
+    } else {
+      var scenarios = [
+        ["🍎 りんご(個)", "🍊 みかん(個)", "りんご", "みかん", "個", "個", 120, 80],
+        ["🍎 りんご(個)", "🍊 みかん(個)", "りんご", "みかん", "個", "個", 150, 100],
+        ["🧑 大人(人)", "🧒 子ども(人)", "大人", "子ども", "人", "人", 500, 300],
+        ["🧑 大人(人)", "🧒 子ども(人)", "大人", "子ども", "人", "人", 400, 200],
+        ["📓 ノート(冊)", "✏️ えんぴつ(本)", "ノート", "えんぴつ", "冊", "本", 150, 60],
+        ["🍰 ケーキ(個)", "🍮 プリン(個)", "ケーキ", "プリン", "個", "個", 350, 200]
+      ];
+      var sc = rng.choice(scenarios);
+      itemXLabel = sc[0];
+      itemYLabel = sc[1];
+      var nx = sc[2], ny = sc[3], ux = sc[4], uy = sc[5], p1 = sc[6], p2 = sc[7];
+      solX = rng.randint(2, 7);
+      var yPool3 = [2, 3, 4, 5, 6, 7].filter(function (v) { return v !== solX; });
+      solY = rng.choice(yPool3);
+      var totalCnt = solX + solY;
+      var totalYen = p1 * solX + p2 * solY;
+      a1 = 1; b1 = 1; c1 = totalCnt;
+      a2 = p1; b2 = p2; c2 = totalYen;
+      disp1 = fmtSimEq(a1, b1, c1);
+      disp2 = fmtSimEq(a2, b2, c2);
+      rcoef = p1 - p2;
+      rrhs = totalYen - p2 * totalCnt;
+      elimStep = {
+        op_label: "式② − 式①×" + p2 + " で y を消す！",
+        op_desc: "式①を " + p2 + " 倍して式②からひくと、差額の " + rcoef + " 円から x が求まるよ！",
+        result_var: "x",
+        result_coef: rcoef,
+        result_rhs: rrhs,
+        result_val: solX,
+        result_display: "$" + rcoef + "x = " + rrhs + " \\rightarrow x = " + solX + "$"
+      };
+      topic = "連立方程式の文章題";
+      var unitAll = (ux === uy) ? ux : "つ";
+      prompt = "1" + ux + "$" + p1 + "$円の" + nx + " $x$" + ux + "と、1" + uy + "$" + p2 + "$円の" + ny + " $y$" + uy +
+        "を合わせて $" + totalCnt + "$" + unitAll + "にしたら合計 $" + totalYen + "$円でした。$x, y$ はいくつ？";
+      hint = "合計数の式 " + disp1 + " と、代金の式 " + disp2 + " の連立方程式を立てよう！";
+      expl = "式①：" + disp1 + "、式②：" + disp2 + "。式②−式①×" + p2 + " より $" + rcoef + "x = " + rrhs +
+        " \\rightarrow x = " + solX + "$、よって $y = " + totalCnt + " - " + solX + " = " + solY + "$ です。";
+    }
+
+    var expected = "x = " + solX + ", y = " + solY;
+    var distractorPairs = [
+      [solY, solX],
+      [solX + 1, solY - 1],
+      [solX - 1, solY + 1],
+      [solX + 1, solY],
+      [solX, solY + 1],
+      [-solX, solY],
+      [solX + 2, solY - 1]
+    ];
+    var distractors = distractorPairs
+      .filter(function (pr) { return pr[0] !== solX || pr[1] !== solY; })
+      .map(function (pr) { return "x = " + pr[0] + ", y = " + pr[1]; });
+    var built = buildUniqueStrChoices(expected, distractors, rng, function (k) {
+      return "x = " + (solX + k) + ", y = " + (solY + k);
+    });
+
+    return {
+      id: uid("dbl"),
+      topic: topic,
+      prompt: prompt,
+      hint: hint,
+      explanation: expl,
+      expected: expected,
+      eq1: { a: a1, b: b1, c: c1, display: disp1 },
+      eq2: { a: a2, b: b2, c: c2, display: disp2 },
+      sol_x: solX,
+      sol_y: solY,
+      item_x_label: itemXLabel,
+      item_y_label: itemYLabel,
+      elim_step: elimStep,
+      choices: built.choices,
+      answer_index: built.answerIndex
+    };
+  }
+
+  // ==========================================================================
+  // Game 8: prob_treasure (🎲 トレジャー確率＆標本ラボ)
+  // ==========================================================================
+  function buildProbChoices(ansFr, rng) {
+    var expected = fmtFrac(ansFr);
+    var poolFracs = [
+      new Frac(1, 2), new Frac(1, 3), new Frac(2, 3), new Frac(1, 4), new Frac(3, 4),
+      new Frac(1, 5), new Frac(2, 5), new Frac(3, 5), new Frac(1, 6), new Frac(5, 6),
+      new Frac(1, 8), new Frac(3, 8), new Frac(5, 8), new Frac(7, 8),
+      new Frac(1, 9), new Frac(2, 9), new Frac(1, 10), new Frac(3, 10),
+      new Frac(1, 12), new Frac(5, 12), new Frac(5, 18), new Frac(5, 36), new Frac(11, 36)
+    ];
+    var nearby = [
+      new Frac(Math.max(1, ansFr.n - 1), ansFr.d),
+      new Frac(Math.min(ansFr.d - 1, ansFr.n + 1), ansFr.d),
+      new Frac(ansFr.d - ansFr.n, ansFr.d)
+    ];
+    var cands = nearby.concat(poolFracs).filter(function (f) {
+      return f.n > 0 && f.n < f.d && !f.eq(ansFr);
+    });
+    rng.shuffle(cands);
+    var distractors = cands.map(fmtFrac);
+    return buildUniqueStrChoices(expected, distractors, rng, function (k) {
+      return fmtFrac(new Frac(1, k + 7));
+    });
+  }
+
+  function genProbTreasure(level, rng) {
+    if (level === 0) {
+      if (rng.random() < 0.55) {
+        var die1Cases = [
+          ["偶数の目が出る", [2, 4, 6], "偶数は 2, 4, 6 の3通り"],
+          ["奇数の目が出る", [1, 3, 5], "奇数は 1, 3, 5 の3通り"],
+          ["3の倍数の目が出る", [3, 6], "3の倍数は 3, 6 の2通り"],
+          ["4以下の目が出る", [1, 2, 3, 4], "4以下は 1, 2, 3, 4 の4通り"],
+          ["5以上の目が出る", [5, 6], "5以上は 5, 6 の2通り"],
+          ["2以下の目が出る", [1, 2], "2以下は 1, 2 の2通り"],
+          ["1の目が出る", [1], "1の目は1通り"],
+          ["6以外の目が出る", [1, 2, 3, 4, 5], "6以外は 1〜5 の5通り"],
+          ["素数（2, 3, 5）の目が出る", [2, 3, 5], "素数は 2, 3, 5 の3通り"]
+        ];
+        var d1 = rng.choice(die1Cases);
+        var condDesc = d1[0], vals = d1[1], reason = d1[2];
+        var fav = vals.length, tot = 6;
+        var fr = new Frac(fav, tot);
+        var expected = fmtFrac(fr);
+        var built = buildProbChoices(fr, rng);
+        return {
+          id: uid("prb"),
+          submode: "dice",
+          topic: "さいころ1個の確率",
+          prompt: "1つのさいころを1回投げるとき、「" + condDesc + "」確率は？",
+          hint: "全部で 6 通り！あてはまる目の数を数えて約分しよう！",
+          explanation: reason + "。全部で6通りなので $\\frac{" + fav + "}{" + tot + "} = " + fmtFracRaw(fr) + "$ です。",
+          expected: expected,
+          visual_params: {
+            num_dice: 1,
+            condition_desc: condDesc,
+            favorable: fav,
+            total: tot,
+            highlight_cells: vals.map(function (v) { return [1, v]; })
+          },
+          choices: built.choices,
+          answer_index: built.answerIndex
+        };
+      } else {
+        var bagConfigs = [
+          [2, 3, 1], [3, 2, 1], [2, 4, 2], [3, 3, 2], [4, 3, 1],
+          [2, 3, 3], [3, 4, 2], [4, 2, 3], [3, 5, 2], [4, 4, 2], [5, 4, 3]
+        ];
+        var bc = rng.choice(bagConfigs);
+        var red = bc[0], blue = bc[1], yellow = bc[2];
+        var colorMap = { red: ["赤玉", red], blue: ["青玉", blue], yellow: ["黄玉", yellow] };
+        var targetColor = rng.choice(["red", "blue", "yellow"]);
+        var cJp = colorMap[targetColor][0], cCnt = colorMap[targetColor][1];
+        var totB = red + blue + yellow;
+        var frB = new Frac(cCnt, totB);
+        var expectedB = fmtFrac(frB);
+        var builtB = buildProbChoices(frB, rng);
+        return {
+          id: uid("prb"),
+          submode: "marble",
+          topic: "袋の玉の確率（1個引く）",
+          prompt: "赤玉" + red + "個・青玉" + blue + "個・黄玉" + yellow + "個が入った袋から1個引くとき、" + cJp + "が出る確率は？",
+          hint: "全部の玉は " + red + " + " + blue + " + " + yellow + " = " + totB + " 個！そのうち" + cJp + "は何個かな？",
+          explanation: "全部で $" + totB + "$ 個のうち" + cJp + "は $" + cCnt + "$ 個なので、$\\frac{" + cCnt + "}{" + totB + "} = " + fmtFracRaw(frB) + "$ です。",
+          expected: expectedB,
+          visual_params: {
+            red: red,
+            blue: blue,
+            yellow: yellow,
+            target_color: targetColor,
+            draw_count: 1
+          },
+          choices: builtB.choices,
+          answer_index: builtB.answerIndex
+        };
+      }
+    } else if (level === 1) {
+      if (rng.random() < 0.65) {
+        var coinCases = [
+          [2, "2枚とも表が出る", 1, 4, "(表,表)の1通り"],
+          [2, "1枚が表で1枚が裏になる", 2, 4, "(表,裏)(裏,表)の2通り"],
+          [2, "少なくとも1枚は表が出る", 3, 4, "(裏,裏)以外の3通り"],
+          [3, "3枚とも表が出る", 1, 8, "(表,表,表)の1通り"],
+          [3, "表が2枚・裏が1枚になる", 3, 8, "(表,表,裏)(表,裏,表)(裏,表,表)の3通り"],
+          [3, "3枚とも同じ面が出る", 2, 8, "(表,表,表)と(裏,裏,裏)の2通り"],
+          [3, "少なくとも1枚は表が出る", 7, 8, "全部裏の1通りを引いた $8 - 1 = 7$ 通り"],
+          [3, "表が1枚だけ出る", 3, 8, "(表,裏,裏)(裏,表,裏)(裏,裏,表)の3通り"]
+        ];
+        var cc = rng.choice(coinCases);
+        var flips = cc[0], tdesc = cc[1], favC = cc[2], totC = cc[3], reasonC = cc[4];
+        var frC = new Frac(favC, totC);
+        var expectedC = fmtFrac(frC);
+        var builtC = buildProbChoices(frC, rng);
+        return {
+          id: uid("prb"),
+          submode: "coin",
+          topic: "硬貨" + flips + "枚の確率（樹形図）",
+          prompt: "硬貨を" + flips + "枚同時に投げるとき、「" + tdesc + "」確率は？",
+          hint: "硬貨" + flips + "枚の出方は全部で $2^" + flips + " = " + totC + "$ 通り！樹形図で数えよう！",
+          explanation: "全部で $" + totC + "$ 通りのうち " + reasonC + "。よって $\\frac{" + favC + "}{" + totC + "} = " + fmtFracRaw(frC) + "$ です。",
+          expected: expectedC,
+          visual_params: {
+            flips: flips,
+            target_desc: tdesc,
+            favorable: favC,
+            total: totC
+          },
+          choices: builtC.choices,
+          answer_index: builtC.answerIndex
+        };
+      } else {
+        var bag2Configs = [
+          [3, 2, 0, "red"], [2, 3, 0, "blue"], [3, 2, 1, "red"],
+          [2, 3, 1, "blue"], [2, 2, 1, "red"], [4, 2, 0, "red"], [2, 4, 0, "blue"]
+        ];
+        var b2 = rng.choice(bag2Configs);
+        var red2 = b2[0], blue2 = b2[1], yellow2 = b2[2], targetColor2 = b2[3];
+        var totBalls = red2 + blue2 + yellow2;
+        var cMap2 = { red: ["赤玉", red2], blue: ["青玉", blue2], yellow: ["黄玉", yellow2] };
+        var cJp2 = cMap2[targetColor2][0], cCnt2 = cMap2[targetColor2][1];
+        var fav2 = Math.floor((cCnt2 * (cCnt2 - 1)) / 2);
+        var tot2 = Math.floor((totBalls * (totBalls - 1)) / 2);
+        var fr2 = new Frac(fav2, tot2);
+        var expected2 = fmtFrac(fr2);
+        var built2 = buildProbChoices(fr2, rng);
+        var descBag = "赤玉" + red2 + "個・青玉" + blue2 + "個" + (yellow2 > 0 ? "・黄玉" + yellow2 + "個" : "");
+        return {
+          id: uid("prb"),
+          submode: "marble",
+          topic: "袋から2個同時に引く確率",
+          prompt: descBag + "が入った袋から同時に2個引くとき、2個とも" + cJp2 + "である確率は？",
+          hint: totBalls + "個から2個選ぶ組み合わせは $\\frac{" + totBalls + " \\times " + (totBalls - 1) + "}{2} = " + tot2 + "$ 通りだよ！",
+          explanation: "全 $" + totBalls + "$ 個から2個引く組み合わせは $" + tot2 + "$ 通り、" +
+            cJp2 + "$" + cCnt2 + "$個から2個引くのは $" + fav2 + "$ 通り。よって $\\frac{" + fav2 + "}{" + tot2 + "} = " + fmtFracRaw(fr2) + "$ です。",
+          expected: expected2,
+          visual_params: {
+            red: red2,
+            blue: blue2,
+            yellow: yellow2,
+            target_color: targetColor2,
+            draw_count: 2
+          },
+          choices: built2.choices,
+          answer_index: built2.answerIndex
+        };
+      }
+    } else if (level === 2) {
+      var dice2Specs = [
+        ["出る目の和が 7 になる", function (r, c) { return r + c === 7; }, "和が7のペアは (1,6)〜(6,1) の6通り"],
+        ["出る目の和が 6 になる", function (r, c) { return r + c === 6; }, "和が6のペアは (1,5)〜(5,1) の5通り"],
+        ["出る目の和が 8 になる", function (r, c) { return r + c === 8; }, "和が8のペアは (2,6)〜(6,2) の5通り"],
+        ["出る目の和が 9 になる", function (r, c) { return r + c === 9; }, "和が9のペアは (3,6)(4,5)(5,4)(6,3) の4通り"],
+        ["出る目の和が 10 以上になる", function (r, c) { return r + c >= 10; }, "和が10, 11, 12 になるペアは 3+2+1=6通り"],
+        ["出る目の和が 4 以下になる", function (r, c) { return r + c <= 4; }, "和が2, 3, 4 になるペアは 1+2+3=6通り"],
+        ["同じ目（ゾロ目）が出る", function (r, c) { return r === c; }, "ゾロ目は (1,1)〜(6,6) の6通り"],
+        ["2つとも偶数の目が出る", function (r, c) { return r % 2 === 0 && c % 2 === 0; }, "偶数(2,4,6)×偶数(2,4,6) で 3×3=9通り"],
+        ["少なくとも1つは偶数の目が出る（余事象）", function (r, c) { return r % 2 === 0 || c % 2 === 0; }, "両方奇数は 3×3=9通りなので、余事象は $36 - 9 = 27$ 通り"],
+        ["少なくとも1つは 6 の目が出る（余事象）", function (r, c) { return r === 6 || c === 6; }, "両方6以外は 5×5=25通りなので、余事象は $36 - 25 = 11$ 通り"],
+        ["少なくとも1つは 1 の目が出る（余事象）", function (r, c) { return r === 1 || c === 1; }, "両方1以外は 5×5=25通りなので、余事象は $36 - 25 = 11$ 通り"],
+        ["大きいさいころの目が小さい方より大きい", function (r, c) { return r > c; }, "対角線より下の半分で $(36 - 6) \\div 2 = 15$ 通り"],
+        ["2つの目の差が 1 になる", function (r, c) { return Math.abs(r - c) === 1; }, "(1,2)(2,1)〜(5,6)(6,5) の10通り"]
+      ];
+      var sp = rng.choice(dice2Specs);
+      var condDesc2 = sp[0], pred = sp[1], reason2 = sp[2];
+      var cells = [];
+      for (var r = 1; r <= 6; r++) {
+        for (var c = 1; c <= 6; c++) {
+          if (pred(r, c)) cells.push([r, c]);
+        }
+      }
+      var favD2 = cells.length, totD2 = 36;
+      var frD2 = new Frac(favD2, totD2);
+      var expectedD2 = fmtFrac(frD2);
+      var builtD2 = buildProbChoices(frD2, rng);
+      var hintD2 = condDesc2.indexOf("少なくとも") >= 0
+        ? "余事象ワザ！『1 − (反対の確率)』で計算すると一瞬だよ！"
+        : "大小2つのさいころは全 36 マス！条件に合うマスを数えて約分しよう！";
+      return {
+        id: uid("prb"),
+        submode: "dice",
+        topic: "さいころ2個（36マス表＆余事象）",
+        prompt: "大小2つのさいころを同時に投げるとき、「" + condDesc2 + "」確率は？",
+        hint: hintD2,
+        explanation: reason2 + "。全36通りなので $\\frac{" + favD2 + "}{" + totD2 + "} = " + fmtFracRaw(frD2) + "$ です。",
+        expected: expectedD2,
+        visual_params: {
+          num_dice: 2,
+          condition_desc: condDesc2,
+          favorable: favD2,
+          total: totD2,
+          highlight_cells: cells
+        },
+        choices: builtD2.choices,
+        answer_index: builtD2.answerIndex
+      };
+    } else {
+      var samplingConfigs = [
+        [30, 40, 6], [40, 50, 5], [40, 60, 8], [50, 40, 10],
+        [50, 60, 10], [60, 50, 6], [60, 40, 8], [45, 40, 9],
+        [36, 50, 9], [80, 50, 10], [80, 60, 12], [60, 80, 12],
+        [90, 40, 6], [50, 80, 8], [40, 75, 10], [100, 60, 12]
+      ];
+      var scf = rng.choice(samplingConfigs);
+      var taggedTotal = scf[0], caught = scf[1], taggedInCaught = scf[2];
+      var estimatedPop = Math.trunc((taggedTotal * caught) / taggedInCaught);
+      var themes = [
+        ["池の魚", "匹", "池の魚を $" + taggedTotal + "$匹捕まえて印をつけて放し、後日 $" + caught + "$匹捕まえたら印つきが $" + taggedInCaught + "$匹いました。池の魚は全体で約何匹と推定できる？"],
+        ["湖のメダカ", "匹", "湖のメダカ $" + taggedTotal + "$匹に印をつけて戻し、改めて $" + caught + "$匹すくったら印つきが $" + taggedInCaught + "$匹でした。全体のメダカは約何匹？"],
+        ["袋の中の白玉", "個", "袋の白玉に赤い印つきの玉を $" + taggedTotal + "$個混ぜ、よくかき混ぜて $" + caught + "$個取り出したら印つきが $" + taggedInCaught + "$個でした。袋の玉は全部で約何個？"],
+        ["箱の中のビーズ", "個", "箱のビーズに金色の印つきビーズを $" + taggedTotal + "$個混ぜて、$" + caught + "$個取り出したら印つきが $" + taggedInCaught + "$個でした。全体は約何個？"]
+      ];
+      var th = rng.choice(themes);
+      var themeName = th[0], unit = th[1], promptS = th[2];
+      var expectedS = "$" + estimatedPop + "$" + unit;
+      var distractorVals = [
+        estimatedPop + 50,
+        Math.max(taggedTotal + 10, estimatedPop - 50),
+        estimatedPop + 100,
+        Math.max(taggedTotal + 20, Math.floor(estimatedPop / 2)),
+        estimatedPop * 2,
+        taggedTotal * taggedInCaught
+      ];
+      var distractorsS = distractorVals
+        .filter(function (v) { return v !== estimatedPop && v > 0; })
+        .map(function (v) { return "$" + v + "$" + unit; });
+      var builtS = buildUniqueStrChoices(expectedS, distractorsS, rng, function (k) {
+        return "$" + (estimatedPop + k * 25) + "$" + unit;
+      });
+      return {
+        id: uid("prb"),
+        submode: "sampling",
+        topic: "標本調査（" + themeName + "の推定）",
+        prompt: promptS,
+        hint: "比例式 $x : " + taggedTotal + " = " + caught + " : " + taggedInCaught + "$ を立てて解こう！",
+        explanation: "全体の推定数を $x$ とすると $x : " + taggedTotal + " = " + caught + " : " + taggedInCaught +
+          "$ より、$x = \\frac{" + taggedTotal + " \\times " + caught + "}{" + taggedInCaught + "} = " + estimatedPop + "$" + unit + " です。",
+        expected: expectedS,
+        visual_params: {
+          tagged_total: taggedTotal,
+          caught: caught,
+          tagged_in_caught: taggedInCaught,
+          estimated_pop: estimatedPop
+        },
+        choices: builtS.choices,
+        answer_index: builtS.answerIndex
+      };
+    }
+  }
+
+  // ==========================================================================
+  // Game 9: data_detective (📊 データ探偵：代表値＆箱ひげミステリー)
+  // ==========================================================================
+  function genDataDetective(level, rng) {
+    var casesAvg = [
+      ["事件ファイル：バスケ部フリースロー記録", "本"],
+      ["事件ファイル：英単語小テスト得点", "点"],
+      ["事件ファイル：1週間の読書ページ数", "ページ"],
+      ["事件ファイル：反復横とびスコア", "回"]
+    ];
+
+    if (level === 0) {
+      var ca0 = rng.choice(casesAvg);
+      var caseTitle0 = ca0[0], unit0 = ca0[1];
+      var base = [rng.randint(2, 14), rng.randint(2, 14), rng.randint(2, 14), rng.randint(2, 14)];
+      var sumBase = base[0] + base[1] + base[2] + base[3];
+      var fifth = rng.randint(2, 14);
+      fifth += (5 - ((sumBase + fifth) % 5)) % 5;
+      var values = base.concat([fifth]);
+      rng.shuffle(values);
+      var xs = values.slice().sort(function (u, v) { return u - v; });
+      var sumAll = xs[0] + xs[1] + xs[2] + xs[3] + xs[4];
+      var ask0 = rng.choice(["mean", "median", "range"]);
+      var meanV = Math.trunc(sumAll / 5);
+      var medianV = xs[2];
+      var rangeV = xs[4] - xs[0];
+      var valsStr = values.join(", ");
+      var ans0, topic0, prompt0, hint0, expl0, traps0;
+
+      if (ask0 === "mean") {
+        ans0 = meanV;
+        topic0 = "平均値（データ5個）";
+        prompt0 = "データ $[" + valsStr + "]$（単位：" + unit0 + "）の「平均値」はいくつ？";
+        hint0 = "5つの数をぜんぶ足して、個数の 5 でわろう！";
+        expl0 = "合計 $= " + values.join(" + ") + " = " + sumAll + "$。よって平均値 $= " + sumAll + " \\div 5 = " + ans0 + "$" + unit0 + " です。";
+        traps0 = [medianV, rangeV, ans0 + 1, Math.max(1, ans0 - 1), ans0 + 2];
+      } else if (ask0 === "median") {
+        ans0 = medianV;
+        topic0 = "中央値（メジアン）";
+        prompt0 = "データ $[" + valsStr + "]$（単位：" + unit0 + "）の「中央値」はいくつ？";
+        hint0 = "小さい順に並べかえたとき、3番目（ど真ん中）にくる数だよ！";
+        expl0 = "小さい順に並べると $[" + xs.join(", ") + "]$。ど真ん中（3番目）は $" + ans0 + "$" + unit0 + " です。";
+        traps0 = [values[2], meanV, xs[1], xs[3], ans0 + 1];
+      } else {
+        ans0 = rangeV;
+        topic0 = "データの範囲（レンジ）";
+        prompt0 = "データ $[" + valsStr + "]$（単位：" + unit0 + "）の「範囲（最大値 − 最小値）」はいくつ？";
+        hint0 = "一番大きい数（" + xs[4] + "）から一番小さい数（" + xs[0] + "）をひこう！";
+        expl0 = "最大値 $" + xs[4] + "$ − 最小値 $" + xs[0] + " = " + ans0 + "$" + unit0 + " です。";
+        traps0 = [xs[4], xs[0], meanV, ans0 + 2, Math.max(1, ans0 - 1)];
+      }
+
+      var expected0 = "$" + ans0 + "$" + unit0;
+      var distractors0 = traps0
+        .filter(function (t) { return t !== ans0 && t >= 0; })
+        .map(function (t) { return "$" + t + "$" + unit0; });
+      var built0 = buildUniqueStrChoices(expected0, distractors0, rng, function (k) {
+        return "$" + (ans0 + k + 2) + "$" + unit0;
+      });
+      return {
+        id: uid("dat"),
+        submode: "averages",
+        case_title: caseTitle0,
+        topic: topic0,
+        prompt: prompt0,
+        hint: hint0,
+        explanation: expl0,
+        expected: expected0,
+        visual_params: { values: values, ask: ask0, unit: unit0 },
+        choices: built0.choices,
+        answer_index: built0.answerIndex
+      };
+    } else if (level === 1) {
+      if (rng.random() < 0.35) {
+        var ca1 = rng.choice(casesAvg);
+        var caseTitle1 = ca1[0], unit1 = ca1[1];
+        var numPool = [];
+        for (var v1 = 3; v1 < 16; v1++) numPool.push(v1);
+        var pickedPool = rng.sample(numPool, 5);
+        var modeVal = pickedPool[0];
+        var vals1 = [modeVal, modeVal, modeVal, pickedPool[1], pickedPool[1], pickedPool[2], pickedPool[3], pickedPool[4]];
+        rng.shuffle(vals1);
+        var sum1 = vals1.reduce(function (acc, x) { return acc + x; }, 0);
+        var expected1 = "$" + modeVal + "$" + unit1;
+        var traps1 = [pickedPool[1], pickedPool[2], pickedPool[3], Math.round(sum1 / vals1.length)];
+        var distractors1 = traps1
+          .filter(function (t) { return t !== modeVal; })
+          .map(function (t) { return "$" + t + "$" + unit1; });
+        var built1 = buildUniqueStrChoices(expected1, distractors1, rng, function (k) {
+          return "$" + (modeVal + k + 3) + "$" + unit1;
+        });
+        return {
+          id: uid("dat"),
+          submode: "averages",
+          case_title: caseTitle1,
+          topic: "最頻値（モード）",
+          prompt: "データ $[" + vals1.join(", ") + "]$（単位：" + unit1 + "）の中で最も多く現れる「最頻値」はいくつ？",
+          hint: "同じ数字が何回出てくるか数えて、一番回数が多いものを選ぼう！",
+          explanation: "$" + modeVal + "$ が 3 回出現しており最多なので、最頻値は $" + modeVal + "$" + unit1 + " です。",
+          expected: expected1,
+          visual_params: { values: vals1, ask: "mode", unit: unit1 },
+          choices: built1.choices,
+          answer_index: built1.answerIndex
+        };
+      } else {
+        var histPresets = [
+          [20, [2, 5, 7, 4, 2]],
+          [20, [3, 6, 4, 5, 2]],
+          [20, [1, 4, 8, 5, 2]],
+          [25, [3, 6, 9, 5, 2]],
+          [25, [2, 8, 6, 5, 4]],
+          [40, [4, 10, 14, 8, 4]],
+          [50, [5, 12, 18, 10, 5]]
+        ];
+        var hp = rng.choice(histPresets);
+        var totalH = hp[0], countsH = hp[1];
+        var binThemes = [
+          ["事件ファイル：通学時間ヒストグラム", ["0〜10分", "10〜20分", "20〜30分", "30〜40分", "40〜50分"]],
+          ["事件ファイル：数学テスト点数分布", ["0〜20点", "20〜40点", "40〜60点", "60〜80点", "80〜100点"]],
+          ["事件ファイル：ハンドボール投げ記録", ["10〜15m", "15〜20m", "20〜25m", "25〜30m", "30〜35m"]]
+        ];
+        var bt = rng.choice(binThemes);
+        var caseTitleH = bt[0], labelsH = bt[1];
+        var bins = labelsH.map(function (lbl, idx) { return { label: lbl, count: countsH[idx] }; });
+        var maxCount = Math.max.apply(null, countsH);
+        var modeIdx = countsH.indexOf(maxCount);
+        var askH = rng.choice(["freq", "rel_freq", "mode_class"]);
+        var askIdx = (askH === "mode_class") ? modeIdx : rng.randrange(0, bins.length, 1);
+        var targetBin = bins[askIdx];
+        var expectedH, builtH, topicH, promptH, hintH, explH;
+
+        if (askH === "freq") {
+          var ansC = targetBin.count;
+          expectedH = "$" + ansC + "$人";
+          var trapsF = bins.filter(function (_b, i) { return i !== askIdx; }).map(function (b) { return b.count; })
+            .concat([ansC + 2, Math.max(1, ansC - 1)]);
+          var distF = trapsF.filter(function (t) { return t !== ansC; }).map(function (t) { return "$" + t + "$人"; });
+          builtH = buildUniqueStrChoices(expectedH, distF, rng, function (k) { return "$" + (ansC + k + 3) + "$人"; });
+          topicH = "ヒストグラムの度数";
+          promptH = "合計 $" + totalH + "$人のヒストグラムで、階級「" + targetBin.label + "」の度数（人数）は何人？";
+          hintH = "横軸で「" + targetBin.label + "」の棒の高さを読み取ろう！";
+          explH = "階級「" + targetBin.label + "」の棒の高さは $" + ansC + "$ なので、度数は $" + ansC + "$人です。";
+        } else if (askH === "rel_freq") {
+          var rf = new Frac(targetBin.count, totalH);
+          var rfStr = rf.toFloat().toFixed(2);
+          expectedH = "$" + rfStr + "$";
+          var candRfs = bins.filter(function (_b, i) { return i !== askIdx; }).map(function (b) { return new Frac(b.count, totalH); });
+          var rfMinus = rf.sub(new Frac(1, 20));
+          candRfs.push(rf.add(new Frac(1, 20)));
+          candRfs.push(rfMinus.gt(new Frac(1, 20)) ? rfMinus : new Frac(1, 20));
+          candRfs.push(rf.add(new Frac(1, 10)));
+          var distR = candRfs
+            .filter(function (r) { return !r.eq(rf) && r.n > 0 && r.n < r.d; })
+            .map(function (r) { return "$" + r.toFloat().toFixed(2) + "$"; });
+          builtH = buildUniqueStrChoices(expectedH, distR, rng, function (k) {
+            return "$" + (rf.toFloat() + 0.05 * k).toFixed(2) + "$";
+          });
+          topicH = "相対度数の計算";
+          promptH = "合計 $" + totalH + "$人のデータで、階級「" + targetBin.label + "」（度数 $" + targetBin.count + "$人）の「相対度数」は？";
+          hintH = "相対度数 $= \\frac{\\text{その階級の度数}}{\\text{合計}}$！$" + targetBin.count + " \\div " + totalH + "$ を計算しよう！";
+          explH = "相対度数 $= " + targetBin.count + " \\div " + totalH + " = " + rfStr + "$ です。";
+        } else {
+          expectedH = targetBin.label;
+          var distM = bins.filter(function (_b, i) { return i !== modeIdx; }).map(function (b) { return b.label; });
+          builtH = buildUniqueStrChoices(expectedH, distM, rng);
+          topicH = "ヒストグラムの最頻階級";
+          promptH = "合計 $" + totalH + "$人のヒストグラムで、度数が最も大きい階級（最頻値の階級）はどれ？";
+          hintH = "一番背が高い棒の階級を見つけよう！";
+          explH = "度数が最大（$" + targetBin.count + "$人）の階級は「" + expectedH + "」です。";
+        }
+
+        return {
+          id: uid("dat"),
+          submode: "histogram",
+          case_title: caseTitleH,
+          topic: topicH,
+          prompt: promptH,
+          hint: hintH,
+          explanation: explH,
+          expected: expectedH,
+          visual_params: {
+            bins: bins,
+            total: totalH,
+            ask_bin_idx: askIdx,
+            ask: askH
+          },
+          choices: builtH.choices,
+          answer_index: builtH.answerIndex
+        };
+      }
+    } else if (level === 2) {
+      var c2 = rng.choice([
+        ["事件ファイル：中2数学テストの四分位調査", "点"],
+        ["事件ファイル：1か月の読書冊数ファイル", "冊"],
+        ["事件ファイル：体力テスト・シャトルラン記録", "回"],
+        ["事件ファイル：小テスト得点ミステリー", "点"]
+      ]);
+      var caseTitle2 = c2[0], unit2 = c2[1];
+      var n2 = rng.choice([7, 8, 9, 10]);
+      var evenPool2 = [];
+      for (var ev2 = 10; ev2 < 56; ev2 += 2) evenPool2.push(ev2);
+      var baseVals2, qRes2, minF2, q1F2, q2F2, q3F2, maxF2;
+      for (var tq2 = 0; tq2 < 100; tq2++) {
+        baseVals2 = rng.sample(evenPool2, n2).sort(function (u, v) { return u - v; });
+        qRes2 = jpQuartiles(baseVals2);
+        minF2 = qRes2[0]; q1F2 = qRes2[1]; q2F2 = qRes2[2]; q3F2 = qRes2[3]; maxF2 = qRes2[4];
+        if (minF2.lt(q1F2) && q1F2.lt(q2F2) && q2F2.lt(q3F2) && q3F2.lt(maxF2)) break;
+      }
+      var iqrF2 = q3F2.sub(q1F2);
+      var ask2 = rng.choice(["q1", "q2", "q3", "iqr"]);
+      var valsStr2 = baseVals2.join(", ");
+      var nParity = (n2 % 2 === 1) ? "奇数" : "偶数";
+      var ansF2, topic2, prompt2, hint2, expl2, trapFs2;
+
+      if (ask2 === "q1") {
+        ansF2 = q1F2;
+        topic2 = "第1四分位数（データ" + n2 + "個・" + nParity + "）";
+        prompt2 = "小さい順に並んだ " + n2 + "個のデータ $[" + valsStr2 + "]$（" + unit2 + "）の「第1四分位数 ($Q_1$)」は？";
+        hint2 = (n2 % 2 === 1)
+          ? "奇数個なので真ん中の1個を除いた前半の中央値が $Q_1$ だよ！"
+          : "偶数個なのでちょうど半分に分けた前半の中央値が $Q_1$ だよ！";
+        var lowerStr = baseVals2.slice(0, Math.floor(n2 / 2)).join(", ");
+        expl2 = "データ" + n2 + "個の前半は $[" + lowerStr + "]$。その中央値が第1四分位数なので $Q_1 = " + fmtNumClean(q1F2) + "$" + unit2 + " です。";
+        trapFs2 = [q2F2, q3F2, iqrF2, q1F2.add(2), q1F2.sub(2)];
+      } else if (ask2 === "q2") {
+        ansF2 = q2F2;
+        topic2 = "第2四分位数・中央値（データ" + n2 + "個・" + nParity + "）";
+        prompt2 = "小さい順に並んだ " + n2 + "個のデータ $[" + valsStr2 + "]$（" + unit2 + "）の「第2四分位数 ($Q_2$＝中央値)」は？";
+        hint2 = "データ全体の中央値（偶数個なら真ん中2つの平均）が $Q_2$ だよ！";
+        expl2 = "データ" + n2 + "個全体の中央値が第2四分位数なので $Q_2 = " + fmtNumClean(q2F2) + "$" + unit2 + " です。";
+        trapFs2 = [q1F2, q3F2, iqrF2, q2F2.add(2), q2F2.sub(2)];
+      } else if (ask2 === "q3") {
+        ansF2 = q3F2;
+        topic2 = "第3四分位数（データ" + n2 + "個・" + nParity + "）";
+        prompt2 = "小さい順に並んだ " + n2 + "個のデータ $[" + valsStr2 + "]$（" + unit2 + "）の「第3四分位数 ($Q_3$)」は？";
+        hint2 = (n2 % 2 === 1)
+          ? "奇数個なので真ん中の1個を除いた後半の中央値が $Q_3$ だよ！"
+          : "偶数個なのでちょうど半分に分けた後半の中央値が $Q_3$ だよ！";
+        var upperStart = Math.floor(n2 / 2) + (n2 % 2 === 1 ? 1 : 0);
+        var upperStr = baseVals2.slice(upperStart).join(", ");
+        expl2 = "データ" + n2 + "個の後半は $[" + upperStr + "]$。その中央値が第3四分位数なので $Q_3 = " + fmtNumClean(q3F2) + "$" + unit2 + " です。";
+        trapFs2 = [q2F2, q1F2, maxF2, q3F2.add(2), q3F2.sub(2)];
+      } else {
+        ansF2 = iqrF2;
+        topic2 = "四分位範囲（データ" + n2 + "個・" + nParity + "）";
+        prompt2 = "小さい順に並んだ " + n2 + "個のデータ $[" + valsStr2 + "]$（" + unit2 + "）の「四分位範囲 ($Q_3 - Q_1$)」は？";
+        hint2 = "第3四分位数 $Q_3$ から第1四分位数 $Q_1$ をひこう！";
+        expl2 = "$Q_1 = " + fmtNumClean(q1F2) + "$、$Q_3 = " + fmtNumClean(q3F2) + "$ なので、四分位範囲 $= " +
+          fmtNumClean(q3F2) + " - " + fmtNumClean(q1F2) + " = " + fmtNumClean(iqrF2) + "$" + unit2 + " です。";
+        var iqrMinus2 = iqrF2.sub(2);
+        trapFs2 = [maxF2.sub(minF2), q3F2.sub(q2F2), q2F2.sub(q1F2), iqrF2.add(2), iqrMinus2.gt(new Frac(1, 1)) ? iqrMinus2 : new Frac(1, 1)];
+      }
+
+      var expected2 = "$" + fmtNumClean(ansF2) + "$" + unit2;
+      var distractors2 = trapFs2
+        .filter(function (t) { return !t.eq(ansF2) && t.n > 0; })
+        .map(function (t) { return "$" + fmtNumClean(t) + "$" + unit2; });
+      var built2 = buildUniqueStrChoices(expected2, distractors2, rng, function (k) {
+        return "$" + fmtNumClean(ansF2.add(k * 2)) + "$" + unit2;
+      });
+      return {
+        id: uid("dat"),
+        submode: "boxplot",
+        case_title: caseTitle2,
+        topic: topic2,
+        prompt: prompt2,
+        hint: hint2,
+        explanation: expl2,
+        expected: expected2,
+        visual_params: {
+          min_v: toJsonNum(minF2),
+          q1: toJsonNum(q1F2),
+          q2: toJsonNum(q2F2),
+          q3: toJsonNum(q3F2),
+          max_v: toJsonNum(maxF2),
+          values: baseVals2,
+          ask: ask2,
+          unit: unit2
+        },
+        choices: built2.choices,
+        answer_index: built2.answerIndex
+      };
+    } else {
+      var c3 = rng.choice([
+        ["事件ファイル：A組のテスト箱ひげ図分析", "点"],
+        ["事件ファイル：駅伝部タイム分布ミステリー", "分"],
+        ["事件ファイル：図書館貸出冊数の箱ひげ図", "冊"],
+        ["事件ファイル：1日スマホ利用時間の調査", "分"]
+      ]);
+      var caseTitle3 = c3[0], unit3 = c3[1];
+      var n3 = rng.choice([9, 10, 11, 12]);
+      var evenPool3 = [];
+      for (var ev3 = 10; ev3 < 91; ev3 += 2) evenPool3.push(ev3);
+      var baseVals3, qRes3, minF3, q1F3, q2F3, q3F3, maxF3;
+      for (var tq3 = 0; tq3 < 100; tq3++) {
+        baseVals3 = rng.sample(evenPool3, n3).sort(function (u, v) { return u - v; });
+        qRes3 = jpQuartiles(baseVals3);
+        minF3 = qRes3[0]; q1F3 = qRes3[1]; q2F3 = qRes3[2]; q3F3 = qRes3[3]; maxF3 = qRes3[4];
+        if (minF3.lt(q1F3) && q1F3.lt(q2F3) && q2F3.lt(q3F3) && q3F3.lt(maxF3)) break;
+      }
+      var iqrF3 = q3F3.sub(q1F3);
+      var rangeF3 = maxF3.sub(minF3);
+      var ask3 = rng.choice(["iqr", "range", "q1", "q2", "q3", "max"]);
+      var ansF3, topic3, prompt3, hint3, expl3, trapFs3;
+
+      if (ask3 === "iqr") {
+        ansF3 = iqrF3;
+        topic3 = "箱ひげ図の読み取り（四分位範囲）";
+        prompt3 = "この箱ひげ図から読み取れる「四分位範囲（箱の長さ $Q_3 - Q_1$）」はいくつ？";
+        hint3 = "箱の右端 $Q_3 = " + fmtNumClean(q3F3) + "$ から左端 $Q_1 = " + fmtNumClean(q1F3) + "$ をひこう！";
+        expl3 = "箱ひげ図より $Q_3 = " + fmtNumClean(q3F3) + ",\\; Q_1 = " + fmtNumClean(q1F3) + "$。四分位範囲 $= " +
+          fmtNumClean(q3F3) + " - " + fmtNumClean(q1F3) + " = " + fmtNumClean(iqrF3) + "$" + unit3 + " です。";
+        trapFs3 = [rangeF3, q3F3.sub(q2F3), q2F3.sub(q1F3), iqrF3.add(4)];
+      } else if (ask3 === "range") {
+        ansF3 = rangeF3;
+        topic3 = "箱ひげ図の読み取り（範囲）";
+        prompt3 = "この箱ひげ図から読み取れる「データの範囲（最大値 − 最小値）」はいくつ？";
+        hint3 = "右のひげの端（最大値 $" + fmtNumClean(maxF3) + "$）から左のひげの端（最小値 $" + fmtNumClean(minF3) + "$）をひこう！";
+        expl3 = "最大値 $" + fmtNumClean(maxF3) + "$ − 最小値 $" + fmtNumClean(minF3) + " = " + fmtNumClean(rangeF3) + "$" + unit3 + " です。";
+        trapFs3 = [iqrF3, maxF3, maxF3.sub(q1F3), rangeF3.sub(4)];
+      } else if (ask3 === "q1") {
+        ansF3 = q1F3;
+        topic3 = "箱ひげ図の読み取り（第1四分位数）";
+        prompt3 = "この箱ひげ図で、下位 25% の境界にあたる「第1四分位数 ($Q_1$)」はいくつ？";
+        hint3 = "『箱の左端』が第1四分位数 $Q_1$ を表しているよ！";
+        expl3 = "箱の左端の目盛りを読むと、第1四分位数 $Q_1 = " + fmtNumClean(q1F3) + "$" + unit3 + " です。";
+        trapFs3 = [minF3, q2F3, q3F3, q1F3.add(4)];
+      } else if (ask3 === "q2") {
+        ansF3 = q2F3;
+        topic3 = "箱ひげ図の読み取り（中央値 Q2）";
+        prompt3 = "この箱ひげ図で、データの真ん中を示す「中央値（第2四分位数 $Q_2$）」はいくつ？";
+        hint3 = "『箱の中のたて線』が中央値 $Q_2$ だよ！";
+        expl3 = "箱の中のたて線の位置より、中央値 $Q_2 = " + fmtNumClean(q2F3) + "$" + unit3 + " です。";
+        trapFs3 = [q1F3, q3F3, iqrF3, minF3.add(maxF3).div(2)];
+      } else if (ask3 === "q3") {
+        ansF3 = q3F3;
+        topic3 = "箱ひげ図の読み取り（第3四分位数）";
+        prompt3 = "この箱ひげ図で、上位 25% の境界にあたる「第3四分位数 ($Q_3$)」はいくつ？";
+        hint3 = "『箱の右端』が第3四分位数 $Q_3$ を表しているよ！";
+        expl3 = "箱の右端の目盛りを読むと、第3四分位数 $Q_3 = " + fmtNumClean(q3F3) + "$" + unit3 + " です。";
+        trapFs3 = [q2F3, maxF3, q1F3, q3F3.sub(4)];
+      } else {
+        ansF3 = maxF3;
+        topic3 = "箱ひげ図の読み取り（最大値）";
+        prompt3 = "この箱ひげ図から読み取れるデータの「最大値」はいくつ？";
+        hint3 = "一番右にある『ひげの右端』が最大値だよ！";
+        expl3 = "ひげの一番右端の目盛りより、最大値は $" + fmtNumClean(maxF3) + "$" + unit3 + " です。";
+        trapFs3 = [q3F3, rangeF3, maxF3.sub(4), maxF3.add(4)];
+      }
+
+      var expected3 = "$" + fmtNumClean(ansF3) + "$" + unit3;
+      var distractors3 = trapFs3
+        .filter(function (t) { return !t.eq(ansF3) && t.n > 0; })
+        .map(function (t) { return "$" + fmtNumClean(t) + "$" + unit3; });
+      var built3 = buildUniqueStrChoices(expected3, distractors3, rng, function (k) {
+        return "$" + fmtNumClean(ansF3.add(k * 3)) + "$" + unit3;
+      });
+      return {
+        id: uid("dat"),
+        submode: "boxplot",
+        case_title: caseTitle3,
+        topic: topic3,
+        prompt: prompt3,
+        hint: hint3,
+        explanation: expl3,
+        expected: expected3,
+        visual_params: {
+          min_v: toJsonNum(minF3),
+          q1: toJsonNum(q1F3),
+          q2: toJsonNum(q2F3),
+          q3: toJsonNum(q3F3),
+          max_v: toJsonNum(maxF3),
+          values: baseVals3,
+          ask: ask3,
+          unit: unit3
+        },
+        choices: built3.choices,
+        answer_index: built3.answerIndex
+      };
+    }
+  }
+
+  // ==========================================================================
+  // Game 10: solid_factory (🧊 立体クラフト＆相似ファクトリー)
+  // ==========================================================================
+  function genSolidFactory(level, rng) {
+    if (level === 0) {
+      var w = rng.randint(2, 7);
+      var d = rng.randint(2, 6);
+      var h = rng.randint(2, 7);
+      var ask0 = rng.choice(["volume", "surface"]);
+      var ans0, expected0, traps0, dist0, built0, topic0, prompt0, hint0, expl0;
+
+      if (ask0 === "volume") {
+        ans0 = w * d * h;
+        expected0 = "$" + ans0 + "\\text{ cm}^3$";
+        traps0 = [w * d + h, 2 * (w * d + d * h + h * w), ans0 + w * d, Math.max(1, ans0 - d * h)];
+        dist0 = traps0.filter(function (t) { return t !== ans0; }).map(function (t) { return "$" + t + "\\text{ cm}^3$"; });
+        built0 = buildUniqueStrChoices(expected0, dist0, rng, function (k) { return "$" + (ans0 + k * 4) + "\\text{ cm}^3$"; });
+        topic0 = "直方体の体積";
+        prompt0 = "たて $" + w + "\\text{cm}$、よこ $" + d + "\\text{cm}$、高さ $" + h + "\\text{cm}$ の直方体の「体積」は？";
+        hint0 = "柱の体積 $= \\text{底面積} \\times \\text{高さ}$！たて × よこ × 高さを計算しよう！";
+        expl0 = "体積 $= " + w + " \\times " + d + " \\times " + h + " = " + ans0 + "\\text{ cm}^3$ です。";
+      } else {
+        ans0 = 2 * (w * d + d * h + h * w);
+        expected0 = "$" + ans0 + "\\text{ cm}^2$";
+        traps0 = [w * d + d * h + h * w, w * d * h, ans0 + 2 * w, Math.max(2, ans0 - 2 * h)];
+        dist0 = traps0.filter(function (t) { return t !== ans0; }).map(function (t) { return "$" + t + "\\text{ cm}^2$"; });
+        built0 = buildUniqueStrChoices(expected0, dist0, rng, function (k) { return "$" + (ans0 + k * 6) + "\\text{ cm}^2$"; });
+        topic0 = "直方体の表面積";
+        prompt0 = "たて $" + w + "\\text{cm}$、よこ $" + d + "\\text{cm}$、高さ $" + h + "\\text{cm}$ の直方体の「表面積」は？";
+        hint0 = "6つの面の面積の合計！$2 \\times (\\text{たて}\\times\\text{よこ} + \\text{よこ}\\times\\text{高さ} + \\text{高さ}\\times\\text{たて})$ だよ！";
+        expl0 = "表面積 $= 2 \\times (" + w + "\\times" + d + " + " + d + "\\times" + h + " + " + h + "\\times" + w + ") = " +
+          "2 \\times (" + (w * d) + " + " + (d * h) + " + " + (h * w) + ") = " + ans0 + "\\text{ cm}^2$ です。";
+      }
+      return {
+        id: uid("sld"),
+        submode: "prism",
+        topic: topic0,
+        prompt: prompt0,
+        hint: hint0,
+        explanation: expl0,
+        expected: expected0,
+        visual_params: { base_w: w, base_d: d, height: h, ask: ask0 },
+        choices: built0.choices,
+        answer_index: built0.answerIndex
+      };
+    } else if (level === 1) {
+      if (rng.random() < 0.55) {
+        var r1 = rng.choice([2, 3, 4, 5]);
+        var h1 = rng.choice([3, 4, 5, 6, 7, 8]);
+        var ask1 = rng.choice(["volume", "surface"]);
+        var ansPi1, expected1, traps1, dist1, built1, topic1, prompt1, hint1, expl1;
+        if (ask1 === "volume") {
+          ansPi1 = r1 * r1 * h1;
+          expected1 = "$" + ansPi1 + "\\pi\\text{ cm}^3$";
+          traps1 = [2 * r1 * h1, ((r1 * r1 * h1) % 3 === 0) ? Math.trunc((r1 * r1 * h1) / 3) : r1 * h1, ansPi1 + r1 * r1, ansPi1 + 2 * r1];
+          dist1 = traps1.filter(function (t) { return t !== ansPi1 && t > 0; }).map(function (t) { return "$" + t + "\\pi\\text{ cm}^3$"; });
+          built1 = buildUniqueStrChoices(expected1, dist1, rng, function (k) { return "$" + (ansPi1 + k * 5) + "\\pi\\text{ cm}^3$"; });
+          topic1 = "円柱の体積";
+          prompt1 = "底面の半径 $" + r1 + "\\text{cm}$、高さ $" + h1 + "\\text{cm}$ の円柱の「体積」は？";
+          hint1 = "円柱の体積 $= (\\text{底面積 } \\pi r^2) \\times (\\text{高さ } h)$ だよ！";
+          expl1 = "体積 $= \\pi \\times " + r1 + "^2 \\times " + h1 + " = " + ansPi1 + "\\pi\\text{ cm}^3$ です。";
+        } else {
+          ansPi1 = 2 * r1 * r1 + 2 * r1 * h1;
+          expected1 = "$" + ansPi1 + "\\pi\\text{ cm}^2$";
+          traps1 = [r1 * r1 + 2 * r1 * h1, 2 * r1 * h1, r1 * r1 * h1, ansPi1 + 2 * r1];
+          dist1 = traps1.filter(function (t) { return t !== ansPi1 && t > 0; }).map(function (t) { return "$" + t + "\\pi\\text{ cm}^2$"; });
+          built1 = buildUniqueStrChoices(expected1, dist1, rng, function (k) { return "$" + (ansPi1 + k * 4) + "\\pi\\text{ cm}^2$"; });
+          topic1 = "円柱の表面積";
+          prompt1 = "底面の半径 $" + r1 + "\\text{cm}$、高さ $" + h1 + "\\text{cm}$ の円柱の「表面積」は？";
+          hint1 = "上下の円2つ（$2\\pi r^2$）＋ 側面積（$2\\pi r \\times h$）を足そう！";
+          expl1 = "底面2つ $= 2 \\times \\pi \\times " + r1 + "^2 = " + (2 * r1 * r1) + "\\pi$、" +
+            "側面 $= 2\\pi \\times " + r1 + " \\times " + h1 + " = " + (2 * r1 * h1) + "\\pi$。合計 $= " + ansPi1 + "\\pi\\text{ cm}^2$ です。";
+        }
+        return {
+          id: uid("sld"),
+          submode: "cylinder",
+          topic: topic1,
+          prompt: prompt1,
+          hint: hint1,
+          explanation: expl1,
+          expected: expected1,
+          visual_params: { radius: r1, height: h1, ask: ask1 },
+          choices: built1.choices,
+          answer_index: built1.answerIndex
+        };
+      } else {
+        var pyrConfigs = [
+          [3, 4], [3, 5], [3, 6], [3, 7], [3, 8],
+          [4, 3], [4, 6], [4, 9],
+          [5, 3], [5, 6], [5, 9],
+          [6, 4], [6, 5], [6, 7], [6, 8]
+        ];
+        var pc = rng.choice(pyrConfigs);
+        var sP = pc[0], hP = pc[1];
+        var ansP = Math.trunc((sP * sP * hP) / 3);
+        var expectedP = "$" + ansP + "\\text{ cm}^3$";
+        var trapsP = [sP * sP * hP, ((sP * sP * hP) % 2 === 0) ? Math.trunc((sP * sP * hP) / 2) : ansP + sP, ansP + sP, Math.max(1, ansP - sP)];
+        var distP = trapsP.filter(function (t) { return t !== ansP; }).map(function (t) { return "$" + t + "\\text{ cm}^3$"; });
+        var builtP = buildUniqueStrChoices(expectedP, distP, rng, function (k) { return "$" + (ansP + k * 6) + "\\text{ cm}^3$"; });
+        return {
+          id: uid("sld"),
+          submode: "pyramid",
+          topic: "正四角錐の体積（×1/3）",
+          prompt: "底面が1辺 $" + sP + "\\text{cm}$ の正方形で、高さ $" + hP + "\\text{cm}$ の正四角錐の「体積」は？",
+          hint: "とがった『錐』の体積は $\\frac{1}{3} \\times \\text{底面積} \\times \\text{高さ}$ だよ！",
+          explanation: "体積 $= \\frac{1}{3} \\times (" + sP + " \\times " + sP + ") \\times " + hP + " = \\frac{" + (sP * sP * hP) + "}{3} = " + ansP + "\\text{ cm}^3$ です。",
+          expected: expectedP,
+          visual_params: { base_side: sP, height: hP, ask: "volume" },
+          choices: builtP.choices,
+          answer_index: builtP.answerIndex
+        };
+      }
+    } else if (level === 2) {
+      if (rng.random() < 0.6) {
+        var coneTriples = [
+          [3, 4, 5], [4, 3, 5], [6, 8, 10], [8, 6, 10], [5, 12, 13], [9, 12, 15]
+        ];
+        var ct = rng.choice(coneTriples);
+        var rc = ct[0], hc = ct[1], slant = ct[2];
+        var askC = rng.choice(["volume", "lateral", "surface"]);
+        var ansPiC, expectedC, trapsC, distC, builtC, topicC, promptC, hintC, explC;
+        if (askC === "volume") {
+          ansPiC = Math.trunc((rc * rc * hc) / 3);
+          expectedC = "$" + ansPiC + "\\pi\\text{ cm}^3$";
+          trapsC = [rc * rc * hc, rc * slant, ansPiC + rc * rc, Math.max(1, ansPiC - rc)];
+          distC = trapsC.filter(function (t) { return t !== ansPiC; }).map(function (t) { return "$" + t + "\\pi\\text{ cm}^3$"; });
+          builtC = buildUniqueStrChoices(expectedC, distC, rng, function (k) { return "$" + (ansPiC + k * 6) + "\\pi\\text{ cm}^3$"; });
+          topicC = "円錐の体積";
+          promptC = "底面の半径 $" + rc + "\\text{cm}$、高さ $" + hc + "\\text{cm}$、母線 $" + slant + "\\text{cm}$ の円錐の「体積」は？";
+          hintC = "円錐の体積 $= \\frac{1}{3} \\times \\pi r^2 \\times h$！（母線ではなく『高さ』を使うよ！）";
+          explC = "体積 $= \\frac{1}{3} \\times \\pi \\times " + rc + "^2 \\times " + hc + " = " + ansPiC + "\\pi\\text{ cm}^3$ です。";
+        } else if (askC === "lateral") {
+          ansPiC = rc * slant;
+          expectedC = "$" + ansPiC + "\\pi\\text{ cm}^2$";
+          trapsC = [rc * hc, rc * rc + rc * slant, 2 * rc * slant, ansPiC + rc];
+          distC = trapsC.filter(function (t) { return t !== ansPiC; }).map(function (t) { return "$" + t + "\\pi\\text{ cm}^2$"; });
+          builtC = buildUniqueStrChoices(expectedC, distC, rng, function (k) { return "$" + (ansPiC + k * 5) + "\\pi\\text{ cm}^2$"; });
+          topicC = "円錐の側面積";
+          promptC = "底面の半径 $" + rc + "\\text{cm}$、母線の長さ $" + slant + "\\text{cm}$ の円錐の「側面積」は？";
+          hintC = "必殺裏ワザ公式：円錐の側面積 $= \\text{母線} \\times \\text{半径} \\times \\pi$！";
+          explC = "側面積 $= " + slant + " \\times " + rc + " \\times \\pi = " + ansPiC + "\\pi\\text{ cm}^2$ です。";
+        } else {
+          ansPiC = rc * rc + rc * slant;
+          expectedC = "$" + ansPiC + "\\pi\\text{ cm}^2$";
+          trapsC = [rc * slant, 2 * rc * rc + rc * slant, rc * rc + rc * hc, ansPiC + rc * rc];
+          distC = trapsC.filter(function (t) { return t !== ansPiC; }).map(function (t) { return "$" + t + "\\pi\\text{ cm}^2$"; });
+          builtC = buildUniqueStrChoices(expectedC, distC, rng, function (k) { return "$" + (ansPiC + k * 5) + "\\pi\\text{ cm}^2$"; });
+          topicC = "円錐の表面積";
+          promptC = "底面の半径 $" + rc + "\\text{cm}$、母線の長さ $" + slant + "\\text{cm}$ の円錐の「表面積」は？";
+          hintC = "底面積（$\\pi r^2$）＋ 側面積（母線 $\\times$ 半径 $\\times \\pi$）を足そう！";
+          explC = "底面積 $" + (rc * rc) + "\\pi$ ＋ 側面積 $" + (rc * slant) + "\\pi = " + ansPiC + "\\pi\\text{ cm}^2$ です。";
+        }
+        return {
+          id: uid("sld"),
+          submode: "cone",
+          topic: topicC,
+          prompt: promptC,
+          hint: hintC,
+          explanation: explC,
+          expected: expectedC,
+          visual_params: { radius: rc, height: hc, slant: slant, ask: askC },
+          choices: builtC.choices,
+          answer_index: builtC.answerIndex
+        };
+      } else {
+        var askSp = rng.choice(["surface", "volume"]);
+        var rSp, ansPiSp, expectedSp, trapsSp, distSp, builtSp, topicSp, promptSp, hintSp, explSp;
+        if (askSp === "surface") {
+          rSp = rng.choice([2, 3, 4, 5, 6]);
+          ansPiSp = 4 * rSp * rSp;
+          expectedSp = "$" + ansPiSp + "\\pi\\text{ cm}^2$";
+          trapsSp = [2 * rSp * rSp, rSp * rSp, 4 * rSp, ansPiSp + 4 * rSp];
+          distSp = trapsSp.filter(function (t) { return t !== ansPiSp; }).map(function (t) { return "$" + t + "\\pi\\text{ cm}^2$"; });
+          builtSp = buildUniqueStrChoices(expectedSp, distSp, rng, function (k) { return "$" + (ansPiSp + k * 8) + "\\pi\\text{ cm}^2$"; });
+          topicSp = "球の表面積";
+          promptSp = "半径 $" + rSp + "\\text{cm}$ の球の「表面積」は？";
+          hintSp = "語呂合わせ『心配（$4\\pi$）アール2乗』！$4\\pi r^2$ を計算しよう！";
+          explSp = "球の表面積 $= 4\\pi \\times " + rSp + "^2 = " + ansPiSp + "\\pi\\text{ cm}^2$ です。";
+        } else {
+          rSp = rng.choice([3, 6, 9]);
+          ansPiSp = Math.trunc((4 * rSp * rSp * rSp) / 3);
+          expectedSp = "$" + ansPiSp + "\\pi\\text{ cm}^3$";
+          trapsSp = [4 * rSp * rSp, 4 * rSp * rSp * rSp, Math.trunc((4 * rSp * rSp) / 3), ansPiSp + 12];
+          distSp = trapsSp.filter(function (t) { return t !== ansPiSp && t > 0; }).map(function (t) { return "$" + t + "\\pi\\text{ cm}^3$"; });
+          builtSp = buildUniqueStrChoices(expectedSp, distSp, rng, function (k) { return "$" + (ansPiSp + k * 12) + "\\pi\\text{ cm}^3$"; });
+          topicSp = "球の体積";
+          promptSp = "半径 $" + rSp + "\\text{cm}$ の球の「体積」は？";
+          hintSp = "語呂合わせ『身の上に（$\\frac{4}{3}$）心配アール3乗』！$\\frac{4}{3}\\pi r^3$ を計算しよう！";
+          explSp = "球の体積 $= \\frac{4}{3}\\pi \\times " + rSp + "^3 = \\frac{4}{3}\\pi \\times " + (rSp * rSp * rSp) + " = " + ansPiSp + "\\pi\\text{ cm}^3$ です。";
+        }
+        return {
+          id: uid("sld"),
+          submode: "sphere",
+          topic: topicSp,
+          prompt: promptSp,
+          hint: hintSp,
+          explanation: explSp,
+          expected: expectedSp,
+          visual_params: { radius: rSp, ask: askSp },
+          choices: builtSp.choices,
+          answer_index: builtSp.answerIndex
+        };
+      }
+    } else {
+      var ask3 = rng.choice(["area_ratio", "vol_ratio", "area_val", "vol_val"]);
+      var mnPair = (ask3 === "area_ratio" || ask3 === "area_val")
+        ? rng.choice([[1, 2], [1, 3], [1, 4], [2, 3], [2, 5], [3, 4], [3, 5]])
+        : rng.choice([[1, 2], [1, 3], [2, 3], [3, 4]]);
+      var m = mnPair[0], n = mnPair[1];
+      var m2 = m * m, n2 = n * n, m3 = m * m * m, n3 = n * n * n;
+      var smallVal, expected3, built3, topic3, prompt3, hint3, expl3;
+
+      if (ask3 === "area_ratio") {
+        smallVal = 0;
+        expected3 = "$" + m2 + " : " + n2 + "$";
+        var trapsAR = ["$" + m + " : " + n + "$", "$" + m3 + " : " + n3 + "$", "$" + (2 * m) + " : " + (2 * n) + "$", "$" + m2 + " : " + (n2 + 1) + "$"];
+        built3 = buildUniqueStrChoices(expected3, trapsAR, rng, function (k) { return "$" + (m2 + k) + " : " + (n2 + k) + "$"; });
+        topic3 = "相似比と面積比";
+        prompt3 = "相似な2つの図形 A, B の相似比が $" + m + " : " + n + "$ のとき、A と B の「面積比」は？";
+        hint3 = "面積比は、相似比の『2乗』の比（$m^2 : n^2$）になるよ！";
+        expl3 = "面積比 $= " + m + "^2 : " + n + "^2 = " + m2 + " : " + n2 + "$ です。";
+      } else if (ask3 === "vol_ratio") {
+        smallVal = 0;
+        expected3 = "$" + m3 + " : " + n3 + "$";
+        var trapsVR = ["$" + m2 + " : " + n2 + "$", "$" + m + " : " + n + "$", "$" + (3 * m) + " : " + (3 * n) + "$", "$" + m3 + " : " + (n3 + 1) + "$"];
+        built3 = buildUniqueStrChoices(expected3, trapsVR, rng, function (k) { return "$" + (m3 + k) + " : " + (n3 + k) + "$"; });
+        topic3 = "相似比と体積比";
+        prompt3 = "相似な2つの立体 P, Q の相似比が $" + m + " : " + n + "$ のとき、P と Q の「体積比」は？";
+        hint3 = "体積比は、相似比の『3乗』の比（$m^3 : n^3$）になるよ！";
+        expl3 = "体積比 $= " + m + "^3 : " + n + "^3 = " + m3 + " : " + n3 + "$ です。";
+      } else if (ask3 === "area_val") {
+        var kA = rng.choice([2, 3, 4, 5]);
+        smallVal = m2 * kA;
+        var ansA = n2 * kA;
+        expected3 = "$" + ansA + "\\text{ cm}^2$";
+        var trapsAV = [
+          Math.floor((smallVal * n) / m),
+          Math.floor((smallVal * n3) / m3),
+          ansA + kA * n,
+          Math.max(1, ansA - kA * m)
+        ];
+        var distAV = trapsAV.filter(function (t) { return t !== ansA; }).map(function (t) { return "$" + t + "\\text{ cm}^2$"; });
+        built3 = buildUniqueStrChoices(expected3, distAV, rng, function (j) { return "$" + (ansA + j * 4) + "\\text{ cm}^2$"; });
+        topic3 = "面積比を使った逆算";
+        prompt3 = "相似比が $" + m + " : " + n + "$ の2つの図形 A, B で、小さい図形 A の面積が $" + smallVal + "\\text{ cm}^2$ のとき、大きい図形 B の面積は？";
+        hint3 = "面積比は $" + m2 + " : " + n2 + "$！$" + smallVal + " : x = " + m2 + " : " + n2 + "$ を解こう！";
+        expl3 = "面積比は $" + m + "^2 : " + n + "^2 = " + m2 + " : " + n2 + "$。よって $x = " + smallVal + " \\times \\frac{" + n2 + "}{" + m2 + "} = " + ansA + "\\text{ cm}^2$ です。";
+      } else {
+        var kV = rng.choice([2, 3, 4]);
+        smallVal = m3 * kV;
+        var ansV = n3 * kV;
+        expected3 = "$" + ansV + "\\text{ cm}^3$";
+        var trapsVV = [
+          Math.floor((smallVal * n2) / m2),
+          Math.floor((smallVal * n) / m),
+          ansV + kV * n,
+          Math.max(1, ansV - kV * m)
+        ];
+        var distVV = trapsVV.filter(function (t) { return t !== ansV; }).map(function (t) { return "$" + t + "\\text{ cm}^3$"; });
+        built3 = buildUniqueStrChoices(expected3, distVV, rng, function (j) { return "$" + (ansV + j * 6) + "\\text{ cm}^3$"; });
+        topic3 = "体積比を使った逆算";
+        prompt3 = "相似比が $" + m + " : " + n + "$ の2つの立体 P, Q で、小さい立体 P の体積が $" + smallVal + "\\text{ cm}^3$ のとき、大きい立体 Q の体積は？";
+        hint3 = "体積比は $" + m3 + " : " + n3 + "$！$" + smallVal + " : x = " + m3 + " : " + n3 + "$ を解こう！";
+        expl3 = "体積比は $" + m + "^3 : " + n + "^3 = " + m3 + " : " + n3 + "$。よって $x = " + smallVal + " \\times \\frac{" + n3 + "}{" + m3 + "} = " + ansV + "\\text{ cm}^3$ です。";
+      }
+
+      return {
+        id: uid("sld"),
+        submode: "sim_ratio",
+        topic: topic3,
+        prompt: prompt3,
+        hint: hint3,
+        explanation: expl3,
+        expected: expected3,
+        visual_params: { m: m, n: n, ask: ask3, small_val: smallVal },
+        choices: built3.choices,
+        answer_index: built3.answerIndex
+      };
+    }
+  }
+
   var GENERATORS = {
     elevator: genElevator,
     balance: genBalance,
     graph_shooter: genGraphShooter,
     algebra_drop: genAlgebraDrop,
     geometry_bridge: genGeometryBridge,
-    boss_rpg: genBossRpg
+    boss_rpg: genBossRpg,
+    double_balance: genDoubleBalance,
+    prob_treasure: genProbTreasure,
+    data_detective: genDataDetective,
+    solid_factory: genSolidFactory
   };
 
   function generateGamePack(gameId, level, count, seed) {
@@ -2490,11 +4365,13 @@
   var ArcadeEngine = {
     GAME_IDS: GAME_IDS.slice(),
     LEVEL_META: LEVEL_META.slice(),
+    CURRICULUM_GAME_MAP: deepClone(CURRICULUM_GAME_MAP),
     GACHA_COST: GACHA_COST,
     DUPLICATE_REFUND: DUPLICATE_REFUND,
     RARITY_ORDER: RARITY_ORDER.slice(),
     RARITY_WEIGHTS: Object.assign({}, RARITY_WEIGHTS),
     getGamesCatalog: getGamesCatalog,
+    getCurriculumGameMap: getCurriculumGameMap,
     getMiniLesson: getMiniLesson,
     generateGamePack: generateGamePack,
     getCatalog: getCatalog,

@@ -1,16 +1,17 @@
 <script>
 /**
  * GasBridge.html
- * 中学数学ゲームアーケード Vol.2 — GAS Fetchインターセプト＆スプレッドシート同期ブリッジ
+ * 中学数学ゲームアーケード Vol.2.5 — GAS Fetchインターセプト＆スプレッドシート同期ブリッジ
  * ============================================================================
  * ・window.fetch("/api/...") を透過インターセプトし、全11エンドポイントを0msローカル応答＋
  *   google.script.run 経由で Googleスプレッドシート（4シート）と自動リアルタイム同期！
+ * ・厳選10大ゲーム・全22章カリキュラムマップ対応
  * ・ローカルプレビュー（preview_local.py）やオフライン環境でも localStorage で完全動作！
  */
 (function (global) {
   "use strict";
 
-  var APP_VERSION = "2.0.0-gas";
+  var APP_VERSION = "2.5.0";
   var STORAGE_KEY_PROGRESS = "jma2_gas_progress_v2";
   var STORAGE_KEY_STUDENT_ID = "jma2_gas_student_key_v2";
 
@@ -19,10 +20,13 @@
     [3, "エレベーター操縦士"],
     [5, "天秤バランサー"],
     [8, "レーザーシューター"],
-    [12, "同類項クラフター"],
-    [16, "ピタゴラス建築家"],
-    [20, "ダンジョン勇者"],
-    [30, "中学数学アーケード皇帝"]
+    [11, "同類項クラフター"],
+    [14, "ダブル天秤マスター"],
+    [17, "トレジャー確率博士"],
+    [20, "データ探偵エース"],
+    [24, "立体＆相似ファクトリー長"],
+    [28, "ダンジョン勇者"],
+    [35, "中学数学アーケード皇帝"]
   ];
 
   var RANK_ORDER = { C: 1, B: 2, A: 3, S: 4 };
@@ -506,7 +510,12 @@
     // 2. GET /api/games
     if (method === "GET" && path === "/api/games") {
       var games = engine.getGamesCatalog();
-      return makeJsonResponse(200, { ok: true, games: games, count: games.length });
+      return makeJsonResponse(200, {
+        ok: true,
+        games: games,
+        count: games.length,
+        curriculum_map: engine.getCurriculumGameMap()
+      });
     }
 
     // 3. GET /api/game/pack

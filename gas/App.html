@@ -1,7 +1,7 @@
 <script>
 /**
  * App.html (GAS Web App Edition)
- * Main Arcade Shell for 中学数学アーケード Vol.2 — Google Apps Script Webアプリ版
+ * Main Arcade Shell for 中学数学アーケード Vol.2.5 — Google Apps Script Webアプリ版（厳選10大ゲーム・全22章完全版）
  * Handles: Lobby, Difficulty/Mode Selector, 30s Mini-Lesson Modal,
  *          Game Execution Host (mount/destroy), Result Screen,
  *          24-Character Gacha & Encyclopedia, Revenge Dojo, Class Leaderboard.
@@ -21,10 +21,32 @@
     { id: "endless", label: "♾️ エンドレス" },
   ];
 
+  const GAME_MODULES = {
+    elevator: () => global.MathGameElevator,
+    balance: () => global.MathGameBalance,
+    graph_shooter: () => global.MathGameGraphShooter,
+    algebra_drop: () => global.MathGameAlgebraDrop,
+    geometry_bridge: () => global.MathGameGeometryBridge,
+    boss_rpg: () => global.MathGameBossRPG,
+    double_balance: () => global.MathGameDoubleBalance,
+    prob_treasure: () => global.MathGameProbTreasure,
+    data_detective: () => global.MathGameDataDetective,
+    solid_factory: () => global.MathGameSolidFactory,
+  };
+
+  const GAME_CATEGORIES = [
+    { id: "all", label: "🕹️ すべて" },
+    { id: "calc", label: "🧮 計算・方程式" },
+    { id: "func_data", label: "📈 関数・データ" },
+    { id: "geo", label: "📐 図形・立体" },
+  ];
+
   const DEFAULT_GAMES = [
     {
       id: "elevator",
       title: "プラス・マイナスエレベーター",
+      shortTitle: "エレベーター",
+      category: "calc",
       domain: "正負の数・絶対値・加減乗除",
       description: "地下と地上を行き来するエレベーターで、プラスとマイナスの感覚がひと目でわかる！",
       icon: "🛗",
@@ -72,6 +94,8 @@
     {
       id: "balance",
       title: "バランス天秤マジック",
+      shortTitle: "バランス天秤",
+      category: "calc",
       domain: "一次方程式・移項・かっこ・係数割り",
       description: "左右のてんびんをつり合わせながら操作するだけで、方程式の「移項」が自然に身につく！",
       icon: "⚖️",
@@ -119,8 +143,10 @@
     {
       id: "graph_shooter",
       title: "グラフ・レーザーシューター",
-      domain: "座標・比例・一次関数・放物線 y=ax²",
-      description: "傾き $a$ と切片 $b$ のダイヤルを合わせてレーザー発射！ターゲット座標を一撃で撃ち抜け！",
+      shortTitle: "グラフレーザー",
+      category: "func_data",
+      domain: "座標・比例・反比例・一次関数・放物線 y=ax²",
+      description: "傾き $a$ と切片 $b$ のダイヤルを合わせてレーザー発射！反比例の双曲線や放物線でターゲットを一撃！",
       icon: "🎯",
       color: "#ea580c",
       globalName: "MathGameGraphShooter",
@@ -135,13 +161,13 @@
           example: "点 $(2, 4)$ を通る比例は $a = 4 \\div 2 = 2$ → $y = 2x$"
         },
         1: {
-          title: "傾き $a$ でグラフの角度をねらえ！",
+          title: "比例 $y = ax$ ＆ 反比例 $y = \\frac{a}{x}$ レーザー！",
           rules: [
-            "$a > 0$ なら右上がり、$a < 0$ なら右下がりの直線になるよ。",
-            "$a$ の絶対値が大きいほど、グラフは急な坂道になる！",
-            "点 $(x, y)$ が線上にあれば $y = ax$ がぴったり成り立つよ。"
+            "比例 $y = ax$ は原点を通る直線。$a > 0$ で右上がり、$a < 0$ で右下がり！",
+            "反比例 $y = \\frac{a}{x}$ は双曲線（2本のカーブ）になり、どの点でも **$x \\times y = a$** が一定！",
+            "ターゲット座標 $(x, y)$ の積 $x \\times y$ を計算すれば、反比例の $a$ が一発で決まるよ！"
           ],
-          example: "点 $(2, -6)$ を通る比例は $a = -3$ → $y = -3x$"
+          example: "点 $(2, 3)$ を通る反比例は $a = 2 \\times 3 = 6$ → $y = \\frac{6}{x}$"
         },
         2: {
           title: "一次関数 $y = ax + b$ の2ステップ照準",
@@ -166,6 +192,8 @@
     {
       id: "algebra_drop",
       title: "どうるいこう・ブロック合体",
+      shortTitle: "ブロック合体",
+      category: "calc",
       domain: "文字式・同類項・展開・因数分解",
       description: "落ちてくる $x$ や $y$ のブロックを同じ仲間ごとに合体！中3の因数分解ペア探しもパズルで攻略！",
       icon: "🧱",
@@ -213,8 +241,10 @@
     {
       id: "geometry_bridge",
       title: "かくど＆ピタゴラス・ブリッジ",
-      domain: "おうぎ形・平行線と角・多角形・円周角・三平方",
-      description: "図形の角度や辺の長さをピタッと見抜いて橋をつなごう！SVG図形だから形がスッキリ見える！",
+      shortTitle: "角度ブリッジ",
+      category: "geo",
+      domain: "作図・おうぎ形・平行線と角・合同・相似・円周角・三平方",
+      description: "図形の角度・作図・合同＆相似条件・辺の長さをピタッと見抜いて橋をつなごう！SVG図形でスッキリ見える！",
       icon: "📐",
       color: "#059669",
       globalName: "MathGameGeometryBridge",
@@ -229,28 +259,28 @@
           example: "三角形の2つの角が $50^\\circ, 60^\\circ$ なら、残りは $180^\\circ - 110^\\circ = 70^\\circ$"
         },
         1: {
-          title: "平行線の錯角・同位角＆おうぎ形",
+          title: "作図・平行線の角＆おうぎ形",
           rules: [
-            "平行線に斜めの線が交わると、Z字の「錯角」とF字の「同位角」は等しい！",
-            "向かい合う「対頂角」もいつも等しいよ。",
+            "垂直二等分線は「2点から等しい距離」、角の二等分線は「2辺から等しい距離」の点の集まり！",
+            "平行線ではZ字の「錯角」とF字の「同位角」、向かい合う「対頂角」が等しいよ。",
             "おうぎ形の弧の長さ $= 2\\pi r \\times \\frac{\\text{中心角}}{360}$。"
           ],
           example: "平行線の錯角なら、見えている $55^\\circ$ とそのまま同じ **$55^\\circ$**！"
         },
         2: {
-          title: "多角形の内角の和・外角の性質",
+          title: "多角形の角＆三角形の合同条件",
           rules: [
-            "$n$ 角形の内角の和は **$180^\\circ \\times (n - 2)$**！",
-            "どんな多角形でも、外角の和はかならず **$360^\\circ$**！",
-            "三角形の外角は「となりにない2つの内角の和」に等しいよ。"
+            "$n$ 角形の内角の和は **$180^\\circ \\times (n - 2)$**、外角の和はいつでも **$360^\\circ$**！",
+            "三角形の合同条件：①3組の辺 ②2組の辺とその間の角 ③1組の辺とその両端の角。",
+            "直角三角形では「斜辺と1つの鋭角」または「斜辺と他の1辺」でも合同！"
           ],
           example: "五角形の内角の和 $= 180^\\circ \\times (5 - 2) = 540^\\circ$"
         },
         3: {
-          title: "円周角の定理＆三平方の定理",
+          title: "相似条件・円周角の定理＆三平方の定理",
           rules: [
-            "円周角は、同じ弧に対する **中心角のちょうど半分**！",
-            "直径に対する円周角はかならず **$90^\\circ$**！",
+            "相似条件の主役は **「2組の角がそれぞれ等しい」**！",
+            "円周角は同じ弧の **中心角の半分**、直径の円周角は **$90^\\circ$**！",
             "直角三角形では **$a^2 + b^2 = c^2$**（$c$ が一番長い斜辺）！"
           ],
           example: "直角をはさむ2辺が $6, 8$ なら $c = \\sqrt{6^2 + 8^2} = \\sqrt{100} = 10$"
@@ -260,10 +290,12 @@
     {
       id: "boss_rpg",
       title: "ルート＆計算ダンジョン",
+      shortTitle: "計算ダンジョン",
+      category: "calc",
       domain: "分数/小数〜四則・連立・平方根・二次方程式",
       description: "計算の正解がそのままモンスターへの大ダメージ！コンボを重ねて数学ダンジョンのボスを倒せ！",
       icon: "⚔️",
-      color: "#eab308",
+      color: "#ca8a04",
       globalName: "MathGameBossRPG",
       fallbackLessons: {
         0: {
@@ -303,6 +335,249 @@
           example: "$\\sqrt{8} + \\sqrt{18} = 2\\sqrt{2} + 3\\sqrt{2} = 5\\sqrt{2}$"
         }
       }
+    },
+    {
+      id: "double_balance",
+      title: "ダブル天秤：連立方程式パズル",
+      shortTitle: "ダブル天秤",
+      category: "calc",
+      isNew: true,
+      domain: "連立方程式・加減法・文字消去パズル",
+      description: "2つの天秤を足したり引いたりして文字を1つ消去！$x$ と $y$ の正体をパズル感覚で解き明かそう！",
+      icon: "⚖️",
+      color: "#0d9488",
+      globalName: "MathGameDoubleBalance",
+      fallbackLessons: {
+        0: {
+          title: "2つのてんびんを合体させてみよう！",
+          rules: [
+            "🍎($x$) と 🍊($y$) が2つのてんびんにのっているよ。",
+            "同じ重さどうしを足したり引いたりすると、片方のフルーツがスッキリ消える！",
+            "1つ目の正体がわかったら、最初のてんびんに戻してもう1つも求めよう。"
+          ],
+          example: "$x + y = 5$ と $x - y = 1$ を足すと $2x = 6 \\rightarrow x = 3, y = 2$"
+        },
+        1: {
+          title: "加減法の基本：そろっている文字を消す！",
+          rules: [
+            "$+y$ と $-y$ のように符号が反対なら **足し算** で消去！",
+            "$+y$ と $+y$ のように符号が同じなら **引き算** で消去！",
+            "出た答えを元の式①・②の両方に代入して成り立てば100%正解！"
+          ],
+          example: "$\\cases{x + y = 8 \\\\ x - y = 2}$ → 式①＋式②で $2x = 10 \\rightarrow x = 5, y = 3$"
+        },
+        2: {
+          title: "係数をそろえる加減法マスター",
+          rules: [
+            "そのまま足し引きしても消えないときは、どちらかの式を **2倍・3倍** して係数をそろえよう！",
+            "式全体（左辺も右辺もぜんぶ！）を同じ数倍するのがミスを防ぐコツ。",
+            "消去ステップを確認しながら、確実に1文字ずつ攻略しよう。"
+          ],
+          example: "$\\cases{x + 2y = 7 \\\\ 2x + y = 8}$ → 式①×2 − 式② で $3y = 6 \\rightarrow y = 2, x = 3$"
+        },
+        3: {
+          title: "マイナス解・応用連立方程式チャレンジ",
+          rules: [
+            "引き算のときは、引く式の符号がすべてひっくり返る（$-$ を分配）ことに注意！",
+            "解が負の数になっても落ち着いてそのまま代入しよう。",
+            "最後に2つの式へ検算すればケアレスミスゼロ！"
+          ],
+          example: "$\\cases{2x + 3y = 2 \\\\ 2x - y = 10}$ → 式①−式②で $4y = -8 \\rightarrow y = -2,\\; x = 4$"
+        }
+      }
+    },
+    {
+      id: "prob_treasure",
+      title: "トレジャー確率＆標本ラボ",
+      shortTitle: "トレジャー確率",
+      category: "func_data",
+      isNew: true,
+      domain: "サイコロ・コイン・色玉の確率・標本調査（中3）",
+      description: "サイコロ表・色玉・コイン・標本調査の実験ラボ！お宝を引き当てる確率と全体の推定をビジュアルで攻略！",
+      icon: "🎲",
+      color: "#d97706",
+      globalName: "MathGameProbTreasure",
+      fallbackLessons: {
+        0: {
+          title: "確率の基本＝「あたり ÷ ぜんぶ」",
+          rules: [
+            "確率は **$\\frac{\\text{あてはまる場合の数}}{\\text{起こりうるすべての場合の数}}$** で求められるよ！",
+            "サイコロ1個ならぜんぶで $6$ 通り、コイン1枚なら表・裏の $2$ 通り。",
+            "分数はかならず **約分** して一番シンプルな形にしよう！"
+          ],
+          example: "サイコロ1個で偶数の目（$2, 4, 6$）が出る確率 $= \\frac{3}{6} = \\frac{1}{2}$"
+        },
+        1: {
+          title: "色玉・コインの樹形図（じゅけいず）",
+          rules: [
+            "コインを2枚投げると（表表・表裏・裏表・裏裏）の **$4$ 通り**、3枚なら **$8$ 通り**！",
+            "色玉は同じ色でも1個ずつ区別して「ぜんぶで何個あるか」を数えよう。",
+            "「少なくとも1枚は表」は、ぜんぶ $1$ から「ぜんぶ裏」を引くと超ラク！"
+          ],
+          example: "赤3個・青2個の袋から赤を1個引く確率 $= \\frac{3}{5}$"
+        },
+        2: {
+          title: "サイコロ2個＝「6×6＝36マス表」で無敵！",
+          rules: [
+            "大小2つのサイコロを投げるとき、すべての出方は **$6 \\times 6 = 36$ 通り**！",
+            "画面の6×6マトリクスで条件に合うマスに印をつければ数えモレゼロ！",
+            "和が $7$ になるのは $(1,6)$〜$(6,1)$ の $6$ 通り → $\\frac{6}{36} = \\frac{1}{6}$。"
+          ],
+          example: "2つのサイコロの目の和が $5$ になる確率 $= \\frac{4}{36} = \\frac{1}{9}$"
+        },
+        3: {
+          title: "中3 標本調査（ひょうほんちょうさ）の比の式！",
+          rules: [
+            "池の魚ぜんぶを数えられないときは、目印をつけて放し、一部をつかまえて推定しよう！",
+            "**（全体の数）：（目印の数）＝（つかまえた数）：（目印つきの数）** の比例式！",
+            "全体の推定値 $= \\text{目印の数} \\times \\frac{\\text{つかまえた数}}{\\text{目印つきの数}}$ でズバリ求まるよ！"
+          ],
+          example: "目印 $40$ 匹を放し、$50$ 匹つかまえたら目印つきが $8$ 匹 → $40 \\times \\frac{50}{8} = 250$ 匹"
+        }
+      }
+    },
+    {
+      id: "data_detective",
+      title: "データ探偵：代表値＆箱ひげミステリー",
+      shortTitle: "データ探偵",
+      category: "func_data",
+      isNew: true,
+      domain: "平均値・中央値・最頻値・ヒストグラム・四分位数・箱ひげ図",
+      description: "事件ファイルのデータを読み解け！代表値・度数分布・四分位数と箱ひげ図で真犯人を見抜け！",
+      icon: "📊",
+      color: "#0891b2",
+      globalName: "MathGameDataDetective",
+      fallbackLessons: {
+        0: {
+          title: "データの3大代表値＋範囲をおさえよう！",
+          rules: [
+            "**平均値**：ぜんぶ足して個数でわる！ **範囲（レンジ）**：最大値 − 最小値！",
+            "**中央値（メジアン）**：データを小さい順に並べたときのど真ん中の値！",
+            "**最頻値（モード）**：一番たくさん出てきた値！"
+          ],
+          example: "データ $[2, 4, 4, 7, 8]$ → 平均値 $5$、中央値 $4$、最頻値 $4$、範囲 $6$"
+        },
+        1: {
+          title: "ヒストグラムと相対度数（そうたいどすう）",
+          rules: [
+            "棒グラフのように区切りごとの人数（度数）を表したのが **ヒストグラム**！",
+            "**相対度数** $= \\frac{\\text{その階級の度数}}{\\text{全体の度数}}$（小数で表し、ぜんぶ足すと $1.00$）。",
+            "一番背が高い柱（度数が最大）の階級値をチェックしよう！"
+          ],
+          example: "全体 $20$ 人中、ある階級が $5$ 人なら相対度数は $5 \\div 20 = 0.25$"
+        },
+        2: {
+          title: "四分位数（しぶんいすう）と箱ひげ図の読み方",
+          rules: [
+            "データを小さい順に4等分する区切りが **第1四分位数($Q_1$)・第2($Q_2$=中央値)・第3($Q_3$)**！",
+            "箱の左はしが $Q_1$、箱の中の線が $Q_2$、箱の右はしが $Q_3$、ひげの両端が最小値・最大値！",
+            "**四分位範囲（IQR）** $= Q_3 - Q_1$（箱の横幅＝真ん中50%の散らばり）！"
+          ],
+          example: "$Q_1 = 12, Q_2 = 16, Q_3 = 21$ なら四分位範囲は $21 - 12 = 9$"
+        },
+        3: {
+          title: "箱ひげ図の比較・データ探偵ファイナル！",
+          rules: [
+            "箱ひげ図の4つの区間（最小〜$Q_1$、$Q_1$〜$Q_2$、$Q_2$〜$Q_3$、$Q_3$〜最大）にはそれぞれ約25%のデータが入るよ。",
+            "箱の幅（四分位範囲）がせまいほど、データが中央にギュッと集まっている証拠！",
+            "平均値と中央値はちがうことがあるので、図から読み取れる情報を正確に判断しよう。"
+          ],
+          example: "最小 $10$, $Q_1=15$, $Q_2=20$, $Q_3=26$, 最大 $35$ → 範囲 $25$・四分位範囲 $11$"
+        }
+      }
+    },
+    {
+      id: "solid_factory",
+      title: "立体クラフト＆相似ファクトリー",
+      shortTitle: "立体ファクトリー",
+      category: "geo",
+      isNew: true,
+      domain: "角柱・円柱・角錐・円錐・球の体積と表面積・相似比と面積比/体積比",
+      description: "設計図から立体の体積や表面積をピタッと計算！中3の相似比・面積比・体積比も工場ラインで完全マスター！",
+      icon: "🧊",
+      color: "#e11d48",
+      globalName: "MathGameSolidFactory",
+      fallbackLessons: {
+        0: {
+          title: "角柱・円柱の体積＝「底面積 × 高さ」",
+          rules: [
+            "直方体や四角柱・円柱などの「柱（ちゅう）」の体積はぜんぶ **底面積 × 高さ**！",
+            "円の面積は **$\\pi r^2$**、円周は **$2\\pi r$**（$r$ は半径）だよ。",
+            "展開図をイメージすると、表面積は「底面2つ ＋ 側面」でバッチリ！"
+          ],
+          example: "半径 $3$, 高さ $5$ の円柱の体積 $= \\pi \\times 3^2 \\times 5 = 45\\pi$"
+        },
+        1: {
+          title: "角錐・円錐は「$\\times \\frac{1}{3}$」、球は公式2つ！",
+          rules: [
+            "とがった形（角錐・円錐）の体積は **$\\frac{1}{3} \\times \\text{底面積} \\times \\text{高さ}$**！",
+            "円錐の側面積は裏ワザ公式 **$\\pi \\times \\text{母線} \\times \\text{底面の半径}$** で一瞬！",
+            "球の体積 $= \\frac{4}{3}\\pi r^3$（身の上に心配あるので参上）、表面積 $= 4\\pi r^2$（心配ある事情）！"
+          ],
+          example: "半径 $3$ の球：体積 $= \\frac{4}{3}\\pi \\times 27 = 36\\pi$、表面積 $= 4\\pi \\times 9 = 36\\pi$"
+        },
+        2: {
+          title: "立体クラフト総合（表面積＆体積ミックス）",
+          rules: [
+            "円柱の側面積は長方形に開くと「円周 $2\\pi r$ × 高さ $h$」になるよ！",
+            "円錐の表面積は「底面積 $\\pi r^2$ ＋ 側面積 $\\pi r \\ell$」で合体！",
+            "「体積」か「表面積」か、「$\\pi$」をつけ忘れていないか問題文をよく見よう。"
+          ],
+          example: "半径 $3$, 母線 $5$ の円錐の表面積 $= 9\\pi + 15\\pi = 24\\pi$"
+        },
+        3: {
+          title: "中3 相似比 $m:n$ → 面積比 $m^2:n^2$ → 体積比 $m^3:n^3$！",
+          rules: [
+            "相似な図形の辺の比（相似比）が **$m : n$** のとき…",
+            "**面積の比（表面積比）は 2乗の $m^2 : n^2$** になる！",
+            "**体積の比は 3乗の $m^3 : n^3$** になる！（長さ2倍なら面積4倍・体積8倍！）"
+          ],
+          example: "相似比 $2 : 3$ → 面積比 $4 : 9$、体積比 $8 : 27$"
+        }
+      }
+    }
+  ];
+
+  const DEFAULT_CURRICULUM_MAP = [
+    {
+      grade: 1,
+      grade_title: "中学1年（全7章）",
+      chapters: [
+        { chapter_num: 1, title: "正の数と負の数", game_id: "elevator", level: 1, tag: "🛗 エレベーター" },
+        { chapter_num: 2, title: "文字と式", game_id: "algebra_drop", level: 1, tag: "🧱 ブロック合体" },
+        { chapter_num: 3, title: "一次方程式", game_id: "balance", level: 1, tag: "⚖️ バランス天秤" },
+        { chapter_num: 4, title: "比例と反比例", game_id: "graph_shooter", level: 1, tag: "🎯 グラフレーザー" },
+        { chapter_num: 5, title: "平面図形（作図・おうぎ形）", game_id: "geometry_bridge", level: 1, tag: "📐 角度ブリッジ" },
+        { chapter_num: 6, title: "空間図形（立体の体積・表面積）", game_id: "solid_factory", level: 1, tag: "🧊 立体ファクトリー" },
+        { chapter_num: 7, title: "データの分析と活用（代表値・ヒストグラム）", game_id: "data_detective", level: 1, tag: "📊 データ探偵" },
+      ]
+    },
+    {
+      grade: 2,
+      grade_title: "中学2年（全7章）",
+      chapters: [
+        { chapter_num: 1, title: "式の計算（単項式・多項式）", game_id: "algebra_drop", level: 2, tag: "🧱 ブロック合体" },
+        { chapter_num: 2, title: "連立方程式", game_id: "double_balance", level: 2, tag: "⚖️ ダブル天秤" },
+        { chapter_num: 3, title: "一次関数", game_id: "graph_shooter", level: 2, tag: "🎯 グラフレーザー" },
+        { chapter_num: 4, title: "平行と合同（角の性質・合同条件）", game_id: "geometry_bridge", level: 2, tag: "📐 角度ブリッジ" },
+        { chapter_num: 5, title: "三角形と四角形", game_id: "geometry_bridge", level: 2, tag: "📐 角度ブリッジ" },
+        { chapter_num: 6, title: "確率", game_id: "prob_treasure", level: 2, tag: "🎲 トレジャー確率" },
+        { chapter_num: 7, title: "データの比較（四分位数・箱ひげ図）", game_id: "data_detective", level: 2, tag: "📊 データ探偵" },
+      ]
+    },
+    {
+      grade: 3,
+      grade_title: "中学3年（全8章）",
+      chapters: [
+        { chapter_num: 1, title: "多項式（展開・因数分解）", game_id: "algebra_drop", level: 3, tag: "🧱 ブロック合体" },
+        { chapter_num: 2, title: "平方根", game_id: "boss_rpg", level: 3, tag: "⚔️ 計算ダンジョン" },
+        { chapter_num: 3, title: "二次方程式", game_id: "boss_rpg", level: 3, tag: "⚔️ 計算ダンジョン" },
+        { chapter_num: 4, title: "関数 y=ax²（放物線）", game_id: "graph_shooter", level: 3, tag: "🎯 グラフレーザー" },
+        { chapter_num: 5, title: "相似な図形（相似条件・面積比・体積比）", game_id: "solid_factory", level: 3, tag: "🧊 立体ファクトリー" },
+        { chapter_num: 6, title: "円の性質（円周角の定理）", game_id: "geometry_bridge", level: 3, tag: "📐 角度ブリッジ" },
+        { chapter_num: 7, title: "三平方の定理", game_id: "geometry_bridge", level: 3, tag: "📐 角度ブリッジ" },
+        { chapter_num: 8, title: "標本調査", game_id: "prob_treasure", level: 3, tag: "🎲 トレジャー確率" },
+      ]
     }
   ];
 
@@ -324,6 +599,10 @@
     view: "lobby", // "lobby" | "playing" | "result" | "gacha" | "revenge" | "leaderboard"
     selectedLevel: 1,
     selectedMode: "challenge",
+    selectedCategory: "all",
+    curriculumOpen: true,
+    selectedCurriculumGrade: 1,
+    curriculumMap: DEFAULT_CURRICULUM_MAP.slice(),
     games: DEFAULT_GAMES.slice(),
     progress: {
       coins: 0,
@@ -360,6 +639,8 @@
     activeGame: null, // { gameId, level, mode, handle }
     prefetchedPack: null, // { key, pack }
     lessonTargetGameId: null,
+    lessonTargetLevel: null,
+    lessonChapterLabel: "",
     lastResult: null
   };
 
@@ -522,6 +803,13 @@
     }
     if (entry && typeof entry === "object") {
       const lvKey = String(level);
+      if (entry.by_level && entry.by_level[lvKey] && typeof entry.by_level[lvKey] === "object") {
+        const subLv = entry.by_level[lvKey];
+        return {
+          score: Number(subLv.score || subLv.best_score || 0),
+          rank: subLv.rank || subLv.best_rank || ""
+        };
+      }
       if (entry[lvKey] && typeof entry[lvKey] === "object") {
         return {
           score: Number(entry[lvKey].score || entry[lvKey].best_score || 0),
@@ -678,6 +966,111 @@
   // ==========================================================================
   // View 1: Game Lobby (Home)
   // ==========================================================================
+  function getCategoryForGame(game) {
+    if (game && game.category && (game.category === "calc" || game.category === "func_data" || game.category === "geo")) {
+      return game.category;
+    }
+    const def = DEFAULT_GAMES.find(function (d) { return d.id === (game && game.id); });
+    return (def && def.category) || "calc";
+  }
+
+  function buildCurriculumPanelHtml() {
+    const map = Array.isArray(state.curriculumMap) && state.curriculumMap.length > 0
+      ? state.curriculumMap
+      : DEFAULT_CURRICULUM_MAP;
+    const totalChapters = map.reduce(function (acc, g) {
+      return acc + (Array.isArray(g.chapters) ? g.chapters.length : 0);
+    }, 0);
+
+    const activeGradeObj =
+      map.find(function (g) { return Number(g.grade) === Number(state.selectedCurriculumGrade); }) || map[0];
+    const activeGrade = Number(activeGradeObj.grade || 1);
+    const gradeIcons = { 1: "📘", 2: "📗", 3: "📙" };
+
+    const gradeTabsHtml = map.map(function (g) {
+      const gNum = Number(g.grade || 1);
+      const isActive = gNum === activeGrade ? " active" : "";
+      const titleText = g.grade_title || `中学${gNum}年`;
+      return `
+        <button
+          type="button"
+          class="grade-tab-btn${isActive}"
+          role="tab"
+          aria-selected="${gNum === activeGrade ? "true" : "false"}"
+          data-curriculum-grade="${gNum}"
+        >${gradeIcons[gNum] || "📚"} ${esc(titleText)}</button>
+      `;
+    }).join("");
+
+    const chapters = Array.isArray(activeGradeObj.chapters) ? activeGradeObj.chapters : [];
+    const chaptersHtml = chapters.map(function (ch) {
+      const gMeta = getGameMeta(ch.game_id);
+      const chLevel = ch.level != null ? Number(ch.level) : activeGrade;
+      const gameTag = ch.tag || `${gMeta.icon || "🎮"} ${gMeta.shortTitle || gMeta.title}`;
+      const chLabel = `中${activeGrade} 第${ch.chapter_num}章：${ch.title}`;
+
+      return `
+        <div class="curriculum-chapter-card" data-game-id="${esc(ch.game_id)}">
+          <button
+            type="button"
+            class="chapter-main-btn"
+            data-chapter-lesson="${esc(ch.game_id)}"
+            data-chapter-level="${chLevel}"
+            data-chapter-label="${esc(chLabel)}"
+            title="クリックで「${esc(gMeta.title)}」Lv.${chLevel} の30秒ミニ講義を開く"
+          >
+            <div class="chapter-card-head">
+              <span class="chapter-num-badge">第${esc(ch.chapter_num)}章</span>
+              <span class="chapter-level-pill">Lv.${chLevel}</span>
+            </div>
+            <div class="chapter-title">${esc(ch.title)}</div>
+            <div class="chapter-game-tag">→ ${esc(gameTag)}</div>
+          </button>
+          <button
+            type="button"
+            class="chapter-quick-btn"
+            data-chapter-quick="${esc(ch.game_id)}"
+            data-chapter-level="${chLevel}"
+            title="30秒講義をとばして「${esc(gMeta.title)}」Lv.${chLevel} をすぐスタート！"
+            aria-label="${esc(ch.title)}をすぐスタート"
+          >⚡</button>
+        </div>
+      `;
+    }).join("");
+
+    return `
+      <section class="curriculum-panel" aria-label="教科書の単元（全${totalChapters}章）からゲームを選ぶ">
+        <button
+          type="button"
+          class="curriculum-header"
+          id="btn-toggle-curriculum"
+          aria-expanded="${state.curriculumOpen ? "true" : "false"}"
+          aria-controls="curriculum-panel-body"
+        >
+          <div class="curriculum-header-left">
+            <span class="curriculum-title">📚 教科書の単元（全${totalChapters}章）からゲームを選ぶ</span>
+            <span class="curriculum-badge">中1〜中3 まるごとカバー！</span>
+          </div>
+          <span class="curriculum-toggle-pill">
+            ${state.curriculumOpen ? "閉じる ▲" : "単元マップを開く ▼"}
+          </span>
+        </button>
+
+        <div class="curriculum-body" id="curriculum-panel-body" ${state.curriculumOpen ? "" : "hidden"}>
+          <div class="curriculum-toolbar">
+            <div class="grade-tabs" role="tablist" aria-label="学年タブ">
+              ${gradeTabsHtml}
+            </div>
+            <span class="curriculum-hint">単元クリックで最適レベルの30秒ミニ講義（⚡で即スタート）</span>
+          </div>
+          <div class="curriculum-chapters-grid" role="tabpanel">
+            ${chaptersHtml}
+          </div>
+        </div>
+      </section>
+    `;
+  }
+
   function renderLobby() {
     const main = document.getElementById("app-main");
     if (!main) return;
@@ -697,14 +1090,34 @@
       return `<button type="button" class="seg-btn${active}" data-mode="${m.id}">${esc(m.label)}</button>`;
     }).join("");
 
-    const cardsHtml = state.games.map(function (g) {
+    const categoryChipsHtml = GAME_CATEGORIES.map(function (cat) {
+      const count = cat.id === "all"
+        ? state.games.length
+        : state.games.filter(function (g) { return getCategoryForGame(g) === cat.id; }).length;
+      const active = state.selectedCategory === cat.id ? " active" : "";
+      return `
+        <button type="button" class="cat-chip${active}" data-game-category="${esc(cat.id)}">
+          <span>${esc(cat.label)}</span>
+          <span class="cat-count">${count}</span>
+        </button>
+      `;
+    }).join("");
+
+    const visibleGames = state.selectedCategory === "all"
+      ? state.games
+      : state.games.filter(function (g) { return getCategoryForGame(g) === state.selectedCategory; });
+
+    const cardsHtml = visibleGames.map(function (g) {
       const best = getBestForGame(g.id, state.selectedLevel);
       const rankClass = best.rank ? `rank-${best.rank}` : "rank-none";
       const rankLabel = best.rank ? `最高 ${best.rank}ランク` : "未挑戦";
       const bestScoreTxt = best.score > 0 ? `ベスト ${best.score.toLocaleString()} pt` : "ハイスコアを狙おう！";
+      const newBadge = g.isNew ? '<span class="game-new-badge">NEW</span>' : "";
+
+      const customStyle = GAME_MODULES[g.id] ? "" : ` style="--card-accent: ${esc(g.color || "#0284c7")};"`;
 
       return `
-        <article class="game-card" style="--card-accent: ${esc(g.color || "#0284c7")};">
+        <article class="game-card" data-game-id="${esc(g.id)}" data-category="${esc(getCategoryForGame(g))}"${customStyle}>
           <div class="game-card-top">
             <div class="game-icon-box" aria-hidden="true">${esc(g.icon || "🎮")}</div>
             <div class="game-best-box">
@@ -712,7 +1125,7 @@
               <span class="game-best-score">${esc(bestScoreTxt)}</span>
             </div>
           </div>
-          <h3 class="game-card-title">${esc(g.title)}</h3>
+          <h3 class="game-card-title">${esc(g.title)}${newBadge}</h3>
           <span class="game-domain-tag">${esc(g.domain || "")}</span>
           <p class="game-card-desc">${renderMath(g.description || "")}</p>
           <div class="game-card-actions">
@@ -796,10 +1209,15 @@
         </div>
       </section>
 
-      <section aria-label="6大数学ゲーム一覧">
+      ${buildCurriculumPanelHtml()}
+
+      <section aria-label="全${state.games.length}大数学ゲーム一覧">
         <div class="section-heading">
-          <h1>🕹️ 6大数学アーケード</h1>
+          <h1>🕹️ 全${state.games.length}大数学アーケード</h1>
           <span class="section-sub">選択中：<strong>${esc(levelMeta.label)}</strong>（${esc(levelMeta.desc)}）</span>
+        </div>
+        <div class="game-category-bar" role="group" aria-label="ゲームカテゴリフィルター">
+          ${categoryChipsHtml}
         </div>
         <div class="games-grid">
           ${cardsHtml}
@@ -844,6 +1262,58 @@
       btn.addEventListener("click", function () {
         playSfx("click");
         state.selectedMode = btn.getAttribute("data-mode") || "challenge";
+        renderLobby();
+      });
+    });
+
+    // Curriculum panel toggle & grade tabs & chapter clicks
+    const toggleCurBtn = main.querySelector("#btn-toggle-curriculum");
+    if (toggleCurBtn) {
+      toggleCurBtn.addEventListener("click", function () {
+        playSfx("click");
+        state.curriculumOpen = !state.curriculumOpen;
+        renderLobby();
+      });
+    }
+
+    main.querySelectorAll("[data-curriculum-grade]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        playSfx("click");
+        state.selectedCurriculumGrade = Number(btn.getAttribute("data-curriculum-grade")) || 1;
+        renderLobby();
+      });
+    });
+
+    main.querySelectorAll("[data-chapter-lesson]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        playSfx("click");
+        const gid = btn.getAttribute("data-chapter-lesson");
+        const lv = Number(btn.getAttribute("data-chapter-level"));
+        const chLabel = btn.getAttribute("data-chapter-label") || "";
+        if (!Number.isNaN(lv)) {
+          state.selectedLevel = lv;
+        }
+        openMiniLessonModal(gid, Number.isNaN(lv) ? state.selectedLevel : lv, chLabel);
+      });
+    });
+
+    main.querySelectorAll("[data-chapter-quick]").forEach(function (btn) {
+      btn.addEventListener("click", function (e) {
+        e.stopPropagation();
+        playSfx("click");
+        const gid = btn.getAttribute("data-chapter-quick");
+        const lv = Number(btn.getAttribute("data-chapter-level"));
+        const launchLv = Number.isNaN(lv) ? state.selectedLevel : lv;
+        state.selectedLevel = launchLv;
+        launchGame(gid, launchLv, state.selectedMode);
+      });
+    });
+
+    // Category filter chips
+    main.querySelectorAll("[data-game-category]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        playSfx("click");
+        state.selectedCategory = btn.getAttribute("data-game-category") || "all";
         renderLobby();
       });
     });
@@ -919,7 +1389,7 @@
     };
   }
 
-  function renderLessonModalContent(gameMeta, level, backendLesson) {
+  function renderLessonModalContent(gameMeta, level, backendLesson, chapterLabel) {
     const modal = document.getElementById("mini-lesson-modal");
     if (!modal) return;
     const levelMeta = getLevelMeta(level);
@@ -931,7 +1401,11 @@
     const bodyEl = document.getElementById("mini-lesson-body");
 
     if (iconEl) iconEl.textContent = gameMeta.icon || "📖";
-    if (lvEl) lvEl.textContent = `${levelMeta.label} ・ 30秒直感ミニ講義`;
+    if (lvEl) {
+      lvEl.textContent = chapterLabel
+        ? `${chapterLabel} ・ ${levelMeta.label} ・ 30秒直感ミニ講義`
+        : `${levelMeta.label} ・ 30秒直感ミニ講義`;
+    }
     if (titleEl) titleEl.textContent = lesson.title;
 
     if (bodyEl) {
@@ -954,14 +1428,19 @@
     }
   }
 
-  function openMiniLessonModal(gameId) {
+  function openMiniLessonModal(gameId, overrideLevel, chapterLabel) {
     const modal = document.getElementById("mini-lesson-modal");
     if (!modal) return;
     const gameMeta = getGameMeta(gameId);
-    const level = state.selectedLevel;
+    const level = overrideLevel != null && !Number.isNaN(Number(overrideLevel))
+      ? Number(overrideLevel)
+      : state.selectedLevel;
+    const chContext = chapterLabel || "";
     state.lessonTargetGameId = gameId;
+    state.lessonTargetLevel = level;
+    state.lessonChapterLabel = chContext;
 
-    renderLessonModalContent(gameMeta, level, null);
+    renderLessonModalContent(gameMeta, level, null, chContext);
     modal.hidden = false;
 
     // Prefetch game pack so backend mini_lesson updates cleanly & launch is instant!
@@ -969,8 +1448,8 @@
     apiJson(`/api/game/pack?game_id=${encodeURIComponent(gameId)}&level=${encodeURIComponent(level)}&count=10`)
       .then(function (pack) {
         state.prefetchedPack = { key: packKey, pack: pack };
-        if (!modal.hidden && state.lessonTargetGameId === gameId && pack && pack.mini_lesson) {
-          renderLessonModalContent(gameMeta, level, pack.mini_lesson);
+        if (!modal.hidden && state.lessonTargetGameId === gameId && state.lessonTargetLevel === level && pack && pack.mini_lesson) {
+          renderLessonModalContent(gameMeta, level, pack.mini_lesson, state.lessonChapterLabel);
         }
       })
       .catch(function () {
@@ -982,6 +1461,8 @@
     const modal = document.getElementById("mini-lesson-modal");
     if (modal) modal.hidden = true;
     state.lessonTargetGameId = null;
+    state.lessonTargetLevel = null;
+    state.lessonChapterLabel = "";
   }
 
   // ==========================================================================
@@ -1052,8 +1533,9 @@
       }
 
       const problems = Array.isArray(pack.problems) ? pack.problems : [];
-      const modGlobalName = gameMeta.globalName;
-      const mod = global[modGlobalName];
+      const modGetter = GAME_MODULES[gameId];
+      const modGlobalName = gameMeta.globalName || gameId;
+      const mod = (typeof modGetter === "function" ? modGetter() : null) || global[modGlobalName];
 
       if (!mod || typeof mod.mount !== "function") {
         stage.innerHTML = `
@@ -1633,6 +2115,10 @@
     if (state.view !== "revenge") return;
 
     const bank = getUnresolvedRevenge();
+    const validRevengeGameIds = new Set(state.games.map(function (g) { return g.id; }));
+    if (state.revengeFilter !== "all" && !validRevengeGameIds.has(state.revengeFilter)) {
+      state.revengeFilter = "all";
+    }
     const filtered = state.revengeFilter === "all"
       ? bank
       : bank.filter(function (item) { return item.game_id === state.revengeFilter; });
@@ -1642,24 +2128,36 @@
     ].concat(
       state.games.map(function (g) {
         const cnt = bank.filter(function (i) { return i.game_id === g.id; }).length;
-        if (cnt === 0) return "";
         const active = state.revengeFilter === g.id ? " active" : "";
-        return `<button type="button" class="seg-btn${active}" data-rev-filter="${esc(g.id)}">${esc(g.icon)} ${esc(g.title)} (${cnt})</button>`;
+        const emptyCls = cnt === 0 ? " rev-chip-empty" : "";
+        return `<button type="button" class="seg-btn${active}${emptyCls}" data-rev-filter="${esc(g.id)}" title="${esc(g.title)}">${esc(g.icon)} ${esc(g.shortTitle || g.title)} (${cnt})</button>`;
       })
     ).join("");
 
+    const selectedRevengeMeta = state.revengeFilter !== "all" ? getGameMeta(state.revengeFilter) : null;
     const cardsHtml =
       filtered.length === 0
-        ? `
-          <div class="empty-state-card">
-            <div class="empty-state-icon">🌟</div>
-            <h2>弱点ゼロ！すばらしい！</h2>
-            <p class="section-sub">いまリベンジ道場に残っている問題はありません。新しいゲームや上のレベルに挑戦してみよう！</p>
-            <div class="result-actions">
-              <button type="button" class="btn btn-primary btn-lg" id="btn-rev-go-lobby">🕹️ ゲームロビーへ行く</button>
-            </div>
-          </div>
-        `
+        ? (bank.length > 0 && selectedRevengeMeta
+            ? `
+              <div class="empty-state-card">
+                <div class="empty-state-icon">✨</div>
+                <h2>${esc(selectedRevengeMeta.icon)} ${esc(selectedRevengeMeta.title)} の弱点ゼロ！</h2>
+                <p class="section-sub">このゲームで未克服の問題はありません。ほかのゲームの弱点もチェックしよう！</p>
+                <div class="result-actions">
+                  <button type="button" class="btn btn-primary btn-lg" id="btn-rev-show-all">🔥 すべての弱点を見る（${bank.length}問）</button>
+                </div>
+              </div>
+            `
+            : `
+              <div class="empty-state-card">
+                <div class="empty-state-icon">🌟</div>
+                <h2>弱点ゼロ！すばらしい！</h2>
+                <p class="section-sub">いまリベンジ道場に残っている問題はありません。新しいゲームや上のレベルに挑戦してみよう！</p>
+                <div class="result-actions">
+                  <button type="button" class="btn btn-primary btn-lg" id="btn-rev-go-lobby">🕹️ ゲームロビーへ行く</button>
+                </div>
+              </div>
+            `)
         : filtered.map(function (item, idx) {
             const gMeta = getGameMeta(item.game_id);
             const itemId = item.id || `rev-${idx}`;
@@ -1716,7 +2214,7 @@
         <div class="gacha-stat-pill">残りの弱点：<strong>${bank.length} 問</strong></div>
       </section>
 
-      ${bank.length > 0 ? `<div class="catalog-filters">${gameFilterBtns}</div>` : ""}
+      ${bank.length > 0 ? `<div class="catalog-filters revenge-filters" role="group" aria-label="全${state.games.length}ゲーム別フィルター">${gameFilterBtns}</div>` : ""}
 
       <section class="revenge-grid">
         ${cardsHtml}
@@ -1726,6 +2224,12 @@
     main.querySelector("#btn-rev-go-lobby")?.addEventListener("click", function () {
       playSfx("click");
       navigate("lobby");
+    });
+
+    main.querySelector("#btn-rev-show-all")?.addEventListener("click", function () {
+      playSfx("click");
+      state.revengeFilter = "all";
+      renderRevengeView();
     });
 
     main.querySelectorAll("[data-rev-filter]").forEach(function (btn) {
@@ -1856,11 +2360,19 @@
     const updatedAt = lbData.updated_at || "";
     const sheetName = lbData.spreadsheet_name || "";
 
-    const tabs = [{ id: "overall", label: "🌟 総合TOP" }].concat(
+    const tabs = [{ id: "overall", label: "🌟 総合TOP", fullTitle: "総合TOPランキング" }].concat(
       state.games.map(function (g) {
-        return { id: g.id, label: `${g.icon} ${g.title}` };
+        return {
+          id: g.id,
+          label: `${g.icon} ${g.shortTitle || g.title}`,
+          fullTitle: g.title
+        };
       })
     );
+
+    if (!tabs.some(function (t) { return t.id === state.leaderboard.tab; })) {
+      state.leaderboard.tab = "overall";
+    }
 
     const rawRows = extractLeaderboardRows(lbData, state.leaderboard.tab);
     const classSet = new Set();
@@ -1958,7 +2470,7 @@
       <div class="section-heading">
         <div>
           <h1>🏆 クラス共有ランキングボード</h1>
-          <p class="section-sub">クラス全員のChromebookからリアルタイム集計！教室プロジェクターに映して盛り上がろう（投影ダークモードもおすすめ）</p>
+          <p class="section-sub">クラス全員のChromebookからリアルタイム集計！全${state.games.length}ゲーム対応・教室プロジェクターに映して盛り上がろう（投影ダークモードもおすすめ）</p>
         </div>
         <button type="button" class="btn btn-primary btn-sm" id="btn-lb-refresh">🔄 スプレッドシートから最新ランキングを取得</button>
       </div>
@@ -1973,10 +2485,10 @@
         </span>
       </div>
 
-      <div class="leaderboard-tabs">
+      <div class="leaderboard-tabs" role="tablist" aria-label="全${state.games.length}ゲーム別ランキング切替">
         ${tabs.map(function (t) {
           const active = state.leaderboard.tab === t.id ? " active" : "";
-          return `<button type="button" class="seg-btn${active}" data-lb-tab="${esc(t.id)}">${esc(t.label)}</button>`;
+          return `<button type="button" class="seg-btn${active}" data-lb-tab="${esc(t.id)}" title="${esc(t.fullTitle)}">${esc(t.label)}</button>`;
         }).join("")}
       </div>
 
@@ -2043,26 +2555,52 @@
       apiJson("/api/gacha/catalog")
     ]);
 
-    // 1. Merge /api/games metadata with defaults
+    // 1. Merge /api/games metadata & curriculum_map with defaults
     if (results[0].status === "fulfilled" && results[0].value) {
-      const rawGames = Array.isArray(results[0].value)
-        ? results[0].value
-        : (Array.isArray(results[0].value.games) ? results[0].value.games : []);
+      const gamesResp = results[0].value;
+      const rawGames = Array.isArray(gamesResp)
+        ? gamesResp
+        : (Array.isArray(gamesResp.games) ? gamesResp.games : []);
       if (rawGames.length > 0) {
-        state.games = DEFAULT_GAMES.map(function (def) {
+        const merged = DEFAULT_GAMES.map(function (def) {
           const matched = rawGames.find(function (rg) {
             return (rg.id || rg.game_id) === def.id;
           });
           if (!matched) return def;
           return Object.assign({}, def, {
             title: matched.title || def.title,
+            shortTitle: matched.short_title || matched.shortTitle || def.shortTitle,
+            category: matched.category || def.category,
             domain: matched.domain || matched.target_domain || def.domain,
             description: matched.description || matched.subtitle || def.description,
             icon: matched.icon || def.icon,
-            color: matched.color || def.color,
+            color: def.color,
             mini_lessons: matched.mini_lessons || null
           });
         });
+        const knownIds = new Set(merged.map(function (g) { return g.id; }));
+        rawGames.forEach(function (rg) {
+          const id = rg.id || rg.game_id;
+          if (id && !knownIds.has(id)) {
+            merged.push({
+              id: id,
+              title: rg.title || id,
+              shortTitle: rg.short_title || rg.shortTitle || rg.title || id,
+              category: rg.category || "calc",
+              domain: rg.domain || rg.target_domain || "",
+              description: rg.description || rg.subtitle || "",
+              icon: rg.icon || "🎮",
+              color: rg.color || "#0284c7",
+              globalName: rg.globalName || "",
+              mini_lessons: rg.mini_lessons || null
+            });
+          }
+        });
+        state.games = merged;
+      }
+
+      if (gamesResp && Array.isArray(gamesResp.curriculum_map) && gamesResp.curriculum_map.length > 0) {
+        state.curriculumMap = gamesResp.curriculum_map;
       }
     }
 
@@ -2174,10 +2712,11 @@
     });
     document.getElementById("btn-start-from-lesson")?.addEventListener("click", function () {
       const targetId = state.lessonTargetGameId;
+      const targetLevel = state.lessonTargetLevel != null ? state.lessonTargetLevel : state.selectedLevel;
       playSfx("combo");
       closeMiniLessonModal();
       if (targetId) {
-        launchGame(targetId, state.selectedLevel, state.selectedMode);
+        launchGame(targetId, targetLevel, state.selectedMode);
       }
     });
     if (lessonModal) {
@@ -2212,5 +2751,4 @@
     init();
   }
 })(window);
-
 </script>

@@ -1,0 +1,1130 @@
+<script>
+/* ============================================================================
+ * Game 9: データ探偵：代表値＆箱ひげミステリー (Data Detective)
+ * Global: window.MathGameDataDetective
+ * Contract: mount(container, config, callbacks) => { destroy() }
+ * ============================================================================ */
+(function () {
+  'use strict';
+
+  const STYLE_ID = 'jma2-data-detective-style';
+
+  function injectStyles() {
+    if (document.getElementById(STYLE_ID)) return;
+    const style = document.createElement('style');
+    style.id = STYLE_ID;
+    style.textContent = `
+      .jma2-dd-root {
+        font-family: 'Hiragino Kaku Gothic ProN', 'Yu Gothic', 'Meiryo', system-ui, -apple-system, sans-serif;
+        color: #f8fafc;
+        background: linear-gradient(155deg, #111827 0%, #1e293b 52%, #1c1917 100%);
+        border-radius: 20px;
+        padding: 15px;
+        border: 2px solid rgba(251, 191, 36, 0.36);
+        box-shadow: 0 18px 44px rgba(2, 6, 23, 0.58);
+        user-select: none;
+        position: relative;
+        overflow: hidden;
+        max-width: 940px;
+        margin: 0 auto;
+        box-sizing: border-box;
+      }
+      .jma2-dd-root *, .jma2-dd-root *::before, .jma2-dd-root *::after {
+        box-sizing: border-box;
+      }
+      .jma2-dd-root.fever-mode {
+        border-color: #fbbf24;
+        box-shadow: 0 0 0 3px #fbbf24, 0 0 34px rgba(251, 191, 36, 0.55);
+      }
+
+      /* HUD */
+      .jma2-dd-hud {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        background: rgba(15, 23, 42, 0.85);
+        border: 1px solid rgba(251, 191, 36, 0.3);
+        border-radius: 14px;
+        padding: 10px 14px;
+        margin-bottom: 12px;
+      }
+      .jma2-dd-hud-group {
+        display: flex;
+        align-items: center;
+        gap: 9px;
+        flex-wrap: wrap;
+      }
+      .jma2-dd-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 5px 12px;
+        border-radius: 999px;
+        font-weight: 800;
+        font-size: 0.9rem;
+        background: rgba(51, 65, 85, 0.78);
+        border: 1px solid rgba(148, 163, 184, 0.3);
+      }
+      .jma2-dd-pill.score {
+        background: linear-gradient(135deg, rgba(245, 158, 11, 0.28), rgba(234, 179, 8, 0.14));
+        border-color: rgba(251, 191, 36, 0.58);
+        color: #fde68a;
+      }
+      .jma2-dd-pill.combo {
+        background: rgba(99, 102, 241, 0.24);
+        border-color: rgba(129, 140, 248, 0.5);
+        color: #c7d2fe;
+      }
+      .jma2-dd-pill.combo.fever {
+        background: linear-gradient(135deg, #f97316, #eab308, #ec4899);
+        border-color: #fef08a;
+        color: #fff;
+        box-shadow: 0 0 18px rgba(251, 191, 36, 0.72);
+        animation: jma2DdPulse 0.7s infinite alternate;
+      }
+      @keyframes jma2DdPulse {
+        from { transform: scale(1); }
+        to { transform: scale(1.07); }
+      }
+      .jma2-dd-prog-bar {
+        width: 96px;
+        height: 8px;
+        background: rgba(148, 163, 184, 0.25);
+        border-radius: 999px;
+        overflow: hidden;
+      }
+      .jma2-dd-prog-fill {
+        height: 100%;
+        background: linear-gradient(90deg, #f59e0b, #ef4444);
+        border-radius: 999px;
+        transition: width 0.35s ease;
+      }
+      .jma2-dd-btn-sm {
+        border: 1px solid rgba(251, 191, 36, 0.38);
+        background: rgba(30, 41, 59, 0.92);
+        color: #f8fafc;
+        border-radius: 10px;
+        padding: 6px 12px;
+        font-weight: 800;
+        font-size: 0.85rem;
+        cursor: pointer;
+        transition: transform 0.12s ease, background 0.15s ease;
+      }
+      .jma2-dd-btn-sm:hover { background: rgba(51, 65, 85, 0.98); transform: translateY(-1px); }
+      .jma2-dd-btn-sm.hint { border-color: rgba(250, 204, 21, 0.58); color: #fef08a; }
+      .jma2-dd-btn-sm.finish { border-color: rgba(52, 211, 153, 0.58); color: #a7f3d0; }
+      .jma2-dd-btn-sm.exit { border-color: rgba(248, 113, 113, 0.48); color: #fecaca; }
+
+      /* Buddy */
+      .jma2-dd-buddy {
+        display: flex;
+        align-items: center;
+        gap: 11px;
+        background: rgba(15, 23, 42, 0.8);
+        border: 1px solid rgba(251, 191, 36, 0.26);
+        border-radius: 14px;
+        padding: 9px 13px;
+        margin-bottom: 11px;
+      }
+      .jma2-dd-avatar {
+        width: 44px;
+        height: 44px;
+        border-radius: 50%;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 1.55rem;
+        flex-shrink: 0;
+        border: 2px solid rgba(255, 255, 255, 0.4);
+      }
+      .jma2-dd-avatar.cheer { animation: jma2DdHop 0.45s ease; }
+      @keyframes jma2DdHop {
+        0%, 100% { transform: translateY(0) scale(1); }
+        40% { transform: translateY(-7px) scale(1.1); }
+      }
+      .jma2-dd-bubble { flex: 1; font-size: 0.88rem; line-height: 1.45; color: #e2e8f0; }
+      .jma2-dd-bubble-top { display: flex; align-items: center; gap: 8px; margin-bottom: 2px; }
+      .jma2-dd-topic {
+        font-size: 0.74rem;
+        font-weight: 800;
+        padding: 2px 9px;
+        border-radius: 999px;
+        background: rgba(245, 158, 11, 0.25);
+        border: 1px solid rgba(251, 191, 36, 0.5);
+        color: #fde68a;
+      }
+
+      .jma2-dd-hint-box {
+        display: none;
+        background: rgba(250, 204, 21, 0.14);
+        border: 1.5px solid rgba(250, 204, 21, 0.55);
+        color: #fef08a;
+        border-radius: 12px;
+        padding: 9px 13px;
+        margin-bottom: 11px;
+        font-size: 0.87rem;
+        line-height: 1.5;
+      }
+      .jma2-dd-hint-box.visible { display: block; }
+
+      /* Detective Case File Folder */
+      .jma2-dd-case-folder {
+        position: relative;
+        background: linear-gradient(160deg, rgba(24, 34, 52, 0.94), rgba(15, 23, 42, 0.96));
+        border: 2px solid rgba(251, 191, 36, 0.42);
+        border-radius: 18px;
+        padding: 14px;
+        margin-bottom: 12px;
+        overflow: hidden;
+      }
+      .jma2-dd-case-header {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        border-bottom: 1px dashed rgba(251, 191, 36, 0.35);
+        padding-bottom: 9px;
+        margin-bottom: 12px;
+      }
+      .jma2-dd-case-title {
+        font-size: 1.02rem;
+        font-weight: 900;
+        color: #fde68a;
+        display: flex;
+        align-items: center;
+        gap: 7px;
+      }
+      .jma2-dd-case-tag {
+        font-size: 0.74rem;
+        font-weight: 900;
+        letter-spacing: 0.06em;
+        padding: 3px 10px;
+        border-radius: 6px;
+        background: rgba(239, 68, 68, 0.2);
+        border: 1px solid rgba(248, 113, 113, 0.55);
+        color: #fca5a5;
+      }
+
+      /* CASE SOLVED Red Stamp Overlay */
+      .jma2-dd-stamp {
+        position: absolute;
+        top: 16px;
+        right: 18px;
+        padding: 7px 16px;
+        border: 4px solid #ef4444;
+        border-radius: 10px;
+        color: #ef4444;
+        background: rgba(15, 23, 42, 0.85);
+        font-size: 1.12rem;
+        font-weight: 900;
+        letter-spacing: 0.08em;
+        transform: rotate(-11deg) scale(2.2);
+        opacity: 0;
+        pointer-events: none;
+        z-index: 6;
+        box-shadow: 0 0 22px rgba(239, 68, 68, 0.55);
+      }
+      .jma2-dd-case-folder.is-solved .jma2-dd-stamp {
+        animation: jma2DdStampSlam 0.38s cubic-bezier(0.18, 1.4, 0.32, 1) forwards;
+      }
+      @keyframes jma2DdStampSlam {
+        0% { opacity: 0; transform: rotate(-16deg) scale(2.4); }
+        70% { opacity: 1; transform: rotate(-10deg) scale(0.92); }
+        100% { opacity: 1; transform: rotate(-11deg) scale(1); }
+      }
+
+      /* Averages Number Cards + Sort Button */
+      .jma2-dd-avg-toolbar {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        margin-bottom: 12px;
+      }
+      .jma2-dd-sort-btn {
+        border: 2px solid #38bdf8;
+        background: linear-gradient(135deg, #0284c7, #2563eb);
+        color: #fff;
+        border-radius: 12px;
+        padding: 8px 16px;
+        font-size: 0.92rem;
+        font-weight: 900;
+        cursor: pointer;
+        box-shadow: 0 4px 14px rgba(14, 165, 233, 0.4);
+        transition: transform 0.12s ease, filter 0.15s ease;
+      }
+      .jma2-dd-sort-btn:hover { transform: translateY(-2px); filter: brightness(1.08); }
+      .jma2-dd-sort-btn.is-sorted {
+        background: linear-gradient(135deg, #059669, #10b981);
+        border-color: #a7f3d0;
+        box-shadow: 0 4px 14px rgba(16, 185, 129, 0.4);
+      }
+      .jma2-dd-cards-row {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: center;
+        gap: 9px;
+        padding: 8px 4px;
+      }
+      .jma2-dd-num-card {
+        min-width: 58px;
+        padding: 10px 12px;
+        border-radius: 13px;
+        background: linear-gradient(160deg, #1e293b, #0f172a);
+        border: 2px solid rgba(148, 163, 184, 0.42);
+        text-align: center;
+        transition: transform 0.32s cubic-bezier(0.2, 1.3, 0.4, 1), border-color 0.25s ease, box-shadow 0.25s ease;
+      }
+      .jma2-dd-num-card.sorted-pop {
+        animation: jma2DdCardPop 0.35s ease;
+      }
+      @keyframes jma2DdCardPop {
+        0% { transform: translateY(-10px) scale(0.9); opacity: 0.5; }
+        100% { transform: translateY(0) scale(1); opacity: 1; }
+      }
+      .jma2-dd-num-card.is-mid {
+        border-color: #fbbf24;
+        background: linear-gradient(160deg, rgba(180, 83, 9, 0.38), rgba(30, 41, 59, 0.95));
+        box-shadow: 0 0 14px rgba(251, 191, 36, 0.45);
+      }
+      .jma2-dd-num-card.is-end {
+        border-color: #38bdf8;
+      }
+      .jma2-dd-card-rank {
+        font-size: 0.68rem;
+        font-weight: 800;
+        color: #94a3b8;
+        margin-bottom: 2px;
+      }
+      .jma2-dd-card-val {
+        font-size: 1.35rem;
+        font-weight: 900;
+        color: #f8fafc;
+      }
+      .jma2-dd-card-unit {
+        font-size: 0.7rem;
+        color: #cbd5e1;
+      }
+      .jma2-dd-sort-note {
+        text-align: center;
+        margin-top: 8px;
+        font-size: 0.82rem;
+        font-weight: 700;
+        color: #93c5fd;
+      }
+
+      /* Prompt & Choices */
+      .jma2-dd-prompt {
+        background: rgba(15, 23, 42, 0.84);
+        border: 1px solid rgba(251, 191, 36, 0.32);
+        border-radius: 14px;
+        padding: 11px 15px;
+        margin-bottom: 11px;
+        text-align: center;
+        font-size: 1.03rem;
+        font-weight: 800;
+        line-height: 1.5;
+      }
+      .jma2-dd-choices {
+        display: grid;
+        grid-template-columns: repeat(2, 1fr);
+        gap: 10px;
+      }
+      .jma2-dd-choice-btn {
+        cursor: pointer;
+        display: flex;
+        align-items: center;
+        gap: 11px;
+        padding: 13px 15px;
+        border-radius: 14px;
+        background: linear-gradient(145deg, rgba(30, 41, 59, 0.96), rgba(51, 65, 85, 0.82));
+        border: 2px solid rgba(148, 163, 184, 0.36);
+        color: #f8fafc;
+        font-size: 1.08rem;
+        font-weight: 900;
+        text-align: left;
+        transition: transform 0.12s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+      }
+      .jma2-dd-choice-btn:hover:not(:disabled) {
+        transform: translateY(-2px);
+        border-color: #fbbf24;
+        box-shadow: 0 6px 18px rgba(251, 191, 36, 0.25);
+      }
+      .jma2-dd-choice-btn:disabled { cursor: default; opacity: 0.9; }
+      .jma2-dd-choice-btn.is-correct {
+        background: linear-gradient(135deg, #059669, #10b981);
+        border-color: #a7f3d0;
+        color: #fff;
+        box-shadow: 0 0 20px rgba(16, 185, 129, 0.55);
+      }
+      .jma2-dd-choice-btn.is-wrong {
+        background: linear-gradient(135deg, #b91c1c, #dc2626);
+        border-color: #fca5a5;
+        color: #fff;
+      }
+      .jma2-dd-keycap {
+        width: 28px;
+        height: 28px;
+        border-radius: 8px;
+        background: rgba(255, 255, 255, 0.14);
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 0.82rem;
+        font-weight: 900;
+        flex-shrink: 0;
+      }
+
+      /* Feedback */
+      .jma2-dd-feedback {
+        display: none;
+        border-radius: 14px;
+        padding: 13px 15px;
+        margin-top: 12px;
+      }
+      .jma2-dd-feedback.visible { display: block; }
+      .jma2-dd-feedback.ok { background: rgba(22, 163, 74, 0.24); border: 2px solid #4ade80; }
+      .jma2-dd-feedback.ng { background: rgba(245, 158, 11, 0.2); border: 2px solid #fbbf24; }
+      .jma2-dd-fb-title { font-weight: 900; font-size: 1.04rem; margin-bottom: 5px; }
+      .jma2-dd-fb-body { font-size: 0.88rem; line-height: 1.55; color: #e2e8f0; margin-bottom: 10px; }
+      .jma2-dd-next-btn {
+        width: 100%;
+        border: none;
+        border-radius: 11px;
+        padding: 10px 16px;
+        font-weight: 900;
+        font-size: 0.98rem;
+        background: linear-gradient(135deg, #f59e0b, #ef4444);
+        color: #fff;
+        cursor: pointer;
+      }
+
+      @media (max-width: 680px) {
+        .jma2-dd-choices { grid-template-columns: 1fr; }
+      }
+    `;
+    document.head.appendChild(style);
+  }
+
+  function escapeHtml(str) {
+    return String(str == null ? '' : str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function fallbackRenderMath(str) {
+    const raw = String(str == null ? '' : str);
+    return escapeHtml(raw).replace(/\$([^$]+)\$/g, (_, inner) => {
+      const html = inner
+        .replace(/\\frac\{([^}]+)\}\{([^}]+)\}/g, '<span style="display:inline-flex;flex-direction:column;align-items:center;vertical-align:middle;font-size:0.86em;line-height:1.1;margin:0 2px;"><span style="border-bottom:1.5px solid currentColor;padding:0 3px;">$1</span><span style="padding:0 3px;">$2</span></span>')
+        .replace(/\\times/g, '×')
+        .replace(/\\div/g, '÷')
+        .replace(/\^(\d+)/g, '<sup>$1</sup>');
+      return '<span class="mg-math-inline">' + html + '</span>';
+    });
+  }
+
+  function buildFallbackProblems() {
+    return [
+      {
+        id: 'dd_fb_1',
+        topic: '中央値（メジアン）',
+        submode: 'averages',
+        case_title: '事件ファイル #1：バスケ部シュート記録',
+        prompt: '7人のシュート成功数の**中央値（メジアン）**はいくつ？',
+        visual_params: { values: [12, 5, 9, 15, 7, 11, 8], ask: 'median', unit: '本' },
+        choices: ['8本', '9本', '10本', '11本'],
+        answer_index: 1,
+        expected: '9本',
+        hint: '「小さい順に並べる！」ボタンを押して、ちょうど真ん中（4番目）の数を見よう！',
+        explanation: '小さい順に並べると 5, 7, 8, [9], 11, 12, 15。真ん中の4番目は 9本 だよ！'
+      },
+      {
+        id: 'dd_fb_2',
+        topic: 'ヒストグラムと相対度数',
+        submode: 'histogram',
+        case_title: '事件ファイル #2：通学時間の聞き込み調査',
+        prompt: '合計20人のデータのうち、「10〜20分」の階級の**相対度数**は？',
+        visual_params: {
+          bins: [
+            { label: '0〜10', count: 3 },
+            { label: '10〜20', count: 7 },
+            { label: '20〜30', count: 6 },
+            { label: '30〜40', count: 4 }
+          ],
+          total: 20,
+          ask_bin_idx: 1,
+          ask: 'rel_freq'
+        },
+        choices: ['0.25', '0.30', '0.35', '0.40'],
+        answer_index: 2,
+        expected: '0.35',
+        hint: '相対度数 ＝ その階級の度数 ÷ 合計度数 だよ！ 7 ÷ 20 を計算しよう！',
+        explanation: '「10〜20分」の度数は 7、合計は 20 なので 7 ÷ 20 = 0.35 だよ！'
+      },
+      {
+        id: 'dd_fb_3',
+        topic: '箱ひげ図と四分位範囲',
+        submode: 'boxplot',
+        case_title: '事件ファイル #3：テスト点数の箱ひげ解析',
+        prompt: '下の箱ひげ図から**四分位範囲（Q3 − Q1）**を求めよう！',
+        visual_params: { min_v: 40, q1: 55, q2: 70, q3: 80, max_v: 95, values: [], ask: 'iqr', unit: '点' },
+        choices: ['15点', '25点', '30点', '55点'],
+        answer_index: 1,
+        expected: '25点',
+        hint: '四分位範囲は「箱の横幅（第3四分位数 Q3 − 第1四分位数 Q1）」だよ！',
+        explanation: 'Q3 = 80点、Q1 = 55点 なので、四分位範囲 = 80 − 55 = 25点 だよ！'
+      }
+    ];
+  }
+
+  function normalizeProblem(raw, idx) {
+    const p = raw || {};
+    const submode = ['averages', 'histogram', 'boxplot'].includes(p.submode) ? p.submode : 'averages';
+    const vp = p.visual_params && typeof p.visual_params === 'object' ? p.visual_params : {};
+    const choices = Array.isArray(p.choices) && p.choices.length > 0 ? p.choices.map(String) : ['10', '12', '14', '16'];
+    const expected = p.expected != null ? String(p.expected) : choices[0];
+    let ansIdx = Number.isInteger(p.answer_index) && p.answer_index >= 0 && p.answer_index < choices.length
+      ? p.answer_index
+      : choices.findIndex((c) => c.replace(/\s+/g, '') === expected.replace(/\s+/g, ''));
+    if (ansIdx < 0) ansIdx = 0;
+
+    return {
+      id: p.id || `dd_${idx}_${Date.now()}`,
+      topic: p.topic || 'データの活用',
+      submode,
+      case_title: p.case_title || `事件ファイル #${idx + 1}：データ分析ミッション`,
+      visual_params: vp,
+      prompt: p.prompt || 'データから答えを推理しよう！',
+      choices,
+      answer_index: ansIdx,
+      expected,
+      hint: p.hint || 'データの並び順やグラフの目盛りをていねいに確認しよう！',
+      explanation: p.explanation || `正解は ${expected} だよ！`
+    };
+  }
+
+  function renderHistogramSVG(vp, revealed) {
+    const bins = Array.isArray(vp.bins) && vp.bins.length > 0
+      ? vp.bins
+      : [{ label: '0〜10', count: 4 }, { label: '10〜20', count: 8 }, { label: '20〜30', count: 5 }];
+    const total = Number(vp.total) || bins.reduce((s, b) => s + (Number(b.count) || 0), 0);
+    const askIdx = Number.isInteger(vp.ask_bin_idx) ? vp.ask_bin_idx : -1;
+    const ask = String(vp.ask || 'freq');
+
+    const maxCount = Math.max(4, ...bins.map((b) => Number(b.count) || 0));
+    const yMax = Math.ceil(maxCount / 2) * 2 + 2;
+    const W = 440;
+    const H = 215;
+    const padL = 44;
+    const padR = 20;
+    const padT = 26;
+    const padB = 42;
+    const plotW = W - padL - padR;
+    const plotH = H - padT - padB;
+    const barSlot = plotW / bins.length;
+    const barW = Math.max(24, barSlot - 10);
+
+    const palette = [
+      ['#38bdf8', '#0284c7'],
+      ['#34d399', '#059669'],
+      ['#fbbf24', '#d97706'],
+      ['#f472b6', '#db2777'],
+      ['#a78bfa', '#7c3aed'],
+      ['#fb923c', '#ea580c']
+    ];
+
+    let gridSvg = '';
+    const ySteps = 4;
+    for (let i = 0; i <= ySteps; i++) {
+      const val = Math.round((yMax * i) / ySteps);
+      const y = padT + plotH - (val / yMax) * plotH;
+      gridSvg += `<line x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}" stroke="rgba(148,163,184,0.22)" stroke-width="1"/>`;
+      gridSvg += `<text x="${padL - 8}" y="${(y + 4).toFixed(1)}" text-anchor="end" fill="#94a3b8" font-size="11" font-weight="700">${val}</text>`;
+    }
+
+    let barsSvg = '';
+    bins.forEach((bin, i) => {
+      const cnt = Number(bin.count) || 0;
+      const bh = (cnt / yMax) * plotH;
+      const bx = padL + i * barSlot + (barSlot - barW) / 2;
+      const by = padT + plotH - bh;
+      const colors = palette[i % palette.length];
+      const highlight = (ask !== 'mode_class' && i === askIdx) || (revealed && i === askIdx);
+      const stroke = highlight ? '#fde047' : 'rgba(255,255,255,0.28)';
+      const sw = highlight ? 3 : 1.5;
+
+      barsSvg += `
+        <rect x="${bx.toFixed(1)}" y="${by.toFixed(1)}" width="${barW.toFixed(1)}" height="${Math.max(2, bh).toFixed(1)}" rx="5" fill="${colors[0]}" fill-opacity="${highlight ? 0.95 : 0.78}" stroke="${stroke}" stroke-width="${sw}"/>
+        <text x="${(bx + barW / 2).toFixed(1)}" y="${(by - 6).toFixed(1)}" text-anchor="middle" fill="${highlight ? '#fde047' : '#f8fafc'}" font-size="13" font-weight="900">${cnt}</text>
+        <text x="${(bx + barW / 2).toFixed(1)}" y="${H - 22}" text-anchor="middle" fill="${highlight ? '#fde047' : '#cbd5e1'}" font-size="11" font-weight="800">${escapeHtml(bin.label || '')}</text>
+      `;
+    });
+
+    return `
+      <svg viewBox="0 0 ${W} ${H}" style="width:100%;max-height:225px;display:block;" aria-label="ヒストグラム">
+        <rect x="0" y="0" width="${W}" height="${H}" rx="12" fill="#0b1220"/>
+        ${gridSvg}
+        <line x1="${padL}" y1="${padT}" x2="${padL}" y2="${padT + plotH}" stroke="#64748b" stroke-width="2"/>
+        <line x1="${padL}" y1="${padT + plotH}" x2="${W - padR}" y2="${padT + plotH}" stroke="#64748b" stroke-width="2"/>
+        ${barsSvg}
+        <text x="${padL - 8}" y="15" text-anchor="end" fill="#94a3b8" font-size="10.5" font-weight="800">度数</text>
+        <text x="${W - padR}" y="16" text-anchor="end" fill="#fde68a" font-size="12" font-weight="900">合計度数: ${total}</text>
+        <text x="${W / 2}" y="${H - 5}" text-anchor="middle" fill="#94a3b8" font-size="10.5" font-weight="700">階級（区間）</text>
+      </svg>
+    `;
+  }
+
+  function renderBoxplotSVG(vp, revealed) {
+    const minV = Number(vp.min_v ?? 20);
+    const q1 = Number(vp.q1 ?? 40);
+    const q2 = Number(vp.q2 ?? 55);
+    const q3 = Number(vp.q3 ?? 75);
+    const maxV = Number(vp.max_v ?? 90);
+    const unit = vp.unit ? String(vp.unit) : '';
+    const ask = String(vp.ask || 'q2').toLowerCase();
+
+    const span = Math.max(4, maxV - minV);
+    const padSpan = Math.max(2, Math.ceil(span * 0.14));
+    const axisMin = Math.floor(minV - padSpan);
+    const axisMax = Math.ceil(maxV + padSpan);
+    const axisRange = Math.max(1, axisMax - axisMin);
+
+    const W = 450;
+    const H = 205;
+    const leftX = 36;
+    const rightX = W - 36;
+    const plotW = rightX - leftX;
+    const boxY = 74;
+    const boxH = 44;
+    const midY = boxY + boxH / 2;
+    const axisY = 152;
+
+    const toX = (v) => leftX + ((v - axisMin) / axisRange) * plotW;
+
+    const xMin = toX(minV);
+    const xQ1 = toX(q1);
+    const xQ2 = toX(q2);
+    const xQ3 = toX(q3);
+    const xMax = toX(maxV);
+
+    // Axis ticks (nice step)
+    const rawStep = axisRange / 8;
+    const step = rawStep <= 1 ? 1 : rawStep <= 2 ? 2 : rawStep <= 5 ? 5 : rawStep <= 10 ? 10 : Math.ceil(rawStep / 10) * 10;
+    const firstTick = Math.ceil(axisMin / step) * step;
+    let ticksSvg = '';
+    for (let v = firstTick; v <= axisMax; v += step) {
+      const tx = toX(v);
+      ticksSvg += `<line x1="${tx.toFixed(1)}" y1="${axisY - 5}" x2="${tx.toFixed(1)}" y2="${axisY + 6}" stroke="#64748b" stroke-width="1.6"/>`;
+      ticksSvg += `<text x="${tx.toFixed(1)}" y="${axisY + 20}" text-anchor="middle" fill="#94a3b8" font-size="10.5" font-weight="700">${v}</text>`;
+    }
+
+    // 5-number summary guide drop lines & value labels
+    const pts = [
+      { v: minV, x: xMin, tag: '最小', key: 'min' },
+      { v: q1, x: xQ1, tag: 'Q1', key: 'q1' },
+      { v: q2, x: xQ2, tag: '中央(Q2)', key: 'q2' },
+      { v: q3, x: xQ3, tag: 'Q3', key: 'q3' },
+      { v: maxV, x: xMax, tag: '最大', key: 'max' }
+    ];
+
+    let guidesSvg = '';
+    pts.forEach((pt, idx) => {
+      const isLit = revealed && (
+        ask === pt.key ||
+        (ask === 'iqr' && (pt.key === 'q1' || pt.key === 'q3')) ||
+        (ask === 'range' && (pt.key === 'min' || pt.key === 'max'))
+      );
+      const col = isLit ? '#fde047' : '#7dd3fc';
+      const topLabelY = idx % 2 === 0 ? 44 : 58;
+      guidesSvg += `
+        <line x1="${pt.x.toFixed(1)}" y1="${boxY + boxH}" x2="${pt.x.toFixed(1)}" y2="${axisY}" stroke="${isLit ? '#fde047' : 'rgba(148,163,184,0.35)'}" stroke-width="${isLit ? 2 : 1.2}" stroke-dasharray="3 3"/>
+        <text x="${pt.x.toFixed(1)}" y="${topLabelY}" text-anchor="middle" fill="${col}" font-size="11" font-weight="900">${pt.v}${escapeHtml(unit)}</text>
+        <text x="${pt.x.toFixed(1)}" y="24" text-anchor="middle" fill="${isLit ? '#fde047' : '#94a3b8'}" font-size="10" font-weight="800">${pt.tag}</text>
+      `;
+    });
+
+    // Reveal highlight overlay for IQR or Range
+    let revealBracket = '';
+    if (revealed && ask === 'iqr') {
+      revealBracket = `
+        <rect x="${xQ1.toFixed(1)}" y="${boxY}" width="${Math.max(4, xQ3 - xQ1).toFixed(1)}" height="${boxH}" rx="4" fill="rgba(251,191,36,0.36)" stroke="#fde047" stroke-width="3"/>
+        <text x="${((xQ1 + xQ3) / 2).toFixed(1)}" y="${midY + 5}" text-anchor="middle" fill="#fff" font-size="12" font-weight="900">四分位範囲 = ${q3 - q1}</text>
+      `;
+    } else if (revealed && ask === 'range') {
+      revealBracket = `
+        <line x1="${xMin.toFixed(1)}" y1="${boxY - 8}" x2="${xMax.toFixed(1)}" y2="${boxY - 8}" stroke="#fde047" stroke-width="3"/>
+        <text x="${((xMin + xMax) / 2).toFixed(1)}" y="${boxY - 12}" text-anchor="middle" fill="#fde047" font-size="11.5" font-weight="900">範囲 = ${maxV - minV}</text>
+      `;
+    }
+
+    return `
+      <svg viewBox="0 0 ${W} ${H}" style="width:100%;max-height:215px;display:block;" aria-label="箱ひげ図">
+        <rect x="0" y="0" width="${W}" height="${H}" rx="12" fill="#0b1220"/>
+        ${guidesSvg}
+        <!-- Whiskers -->
+        <line x1="${xMin.toFixed(1)}" y1="${midY}" x2="${xQ1.toFixed(1)}" y2="${midY}" stroke="#38bdf8" stroke-width="3"/>
+        <line x1="${xQ3.toFixed(1)}" y1="${midY}" x2="${xMax.toFixed(1)}" y2="${midY}" stroke="#38bdf8" stroke-width="3"/>
+        <line x1="${xMin.toFixed(1)}" y1="${boxY + 10}" x2="${xMin.toFixed(1)}" y2="${boxY + boxH - 10}" stroke="#38bdf8" stroke-width="3" stroke-linecap="round"/>
+        <line x1="${xMax.toFixed(1)}" y1="${boxY + 10}" x2="${xMax.toFixed(1)}" y2="${boxY + boxH - 10}" stroke="#38bdf8" stroke-width="3" stroke-linecap="round"/>
+        <!-- Box Q1..Q3 -->
+        <rect x="${xQ1.toFixed(1)}" y="${boxY}" width="${Math.max(4, xQ3 - xQ1).toFixed(1)}" height="${boxH}" rx="4" fill="rgba(56,189,248,0.24)" stroke="#38bdf8" stroke-width="2.8"/>
+        <!-- Median Q2 Line -->
+        <line x1="${xQ2.toFixed(1)}" y1="${boxY}" x2="${xQ2.toFixed(1)}" y2="${boxY + boxH}" stroke="#fbbf24" stroke-width="4"/>
+        ${revealBracket}
+        <!-- Calibrated Number Line -->
+        <line x1="${leftX - 10}" y1="${axisY}" x2="${rightX + 10}" y2="${axisY}" stroke="#cbd5e1" stroke-width="2"/>
+        ${ticksSvg}
+        <text x="${W / 2}" y="${H - 8}" text-anchor="middle" fill="#94a3b8" font-size="10.5" font-weight="800">最小 〜 Q1 〜 中央値(Q2) 〜 Q3 〜 最大（各区間に約25%のデータ！）</text>
+      </svg>
+    `;
+  }
+
+  window.MathGameDataDetective = {
+    mount(container, config, callbacks) {
+      injectStyles();
+      const cfg = config || {};
+      const cbs = callbacks || {};
+      const gameId = cfg.gameId || 'data_detective';
+      const level = Number.isFinite(Number(cfg.level)) ? Number(cfg.level) : 1;
+      const mode = cfg.mode === 'endless' ? 'endless' : 'challenge';
+      const avatar = cfg.avatar || { id: 'default', name: 'データ探偵ホームズ', icon: '🕵️', color: '#d97706' };
+
+      const renderMath = (str) => {
+        if (typeof cfg.renderMath === 'function') {
+          try { return cfg.renderMath(String(str == null ? '' : str)); } catch (_) {}
+        }
+        return fallbackRenderMath(str);
+      };
+
+      const playSfx = (name) => {
+        try {
+          if (cfg.sfx && typeof cfg.sfx.play === 'function') cfg.sfx.play(name);
+        } catch (_) {}
+      };
+
+      const rawProblems = Array.isArray(cfg.problems) && cfg.problems.length > 0
+        ? cfg.problems
+        : buildFallbackProblems();
+      const queue = rawProblems.map((p, i) => normalizeProblem(p, i));
+      const initialTotal = queue.length;
+
+      let destroyed = false;
+      const timers = new Set();
+
+      // State
+      let idx = 0;
+      let score = 0;
+      let combo = 0;
+      let maxCombo = 0;
+      let correctCount = 0;
+      let totalCount = 0;
+      let lives = 3;
+      const mistakes = [];
+      let fetchingMore = false;
+      let phase = 'playing';
+      let isSorted = false;
+      let currentProblem = queue[0];
+
+      container.innerHTML = `
+        <div class="jma2-dd-root" id="jma2-dd-root">
+          <div class="jma2-dd-hud">
+            <div class="jma2-dd-hud-group">
+              <div class="jma2-dd-pill" id="dd-prog-pill"></div>
+              <div class="jma2-dd-prog-bar" id="dd-prog-bar">
+                <div class="jma2-dd-prog-fill" id="dd-prog-fill"></div>
+              </div>
+              <div class="jma2-dd-pill score" id="dd-score-pill">⭐ 0 pts</div>
+              <div class="jma2-dd-pill combo" id="dd-combo-pill">⚡ 0 COMBO</div>
+            </div>
+            <div class="jma2-dd-hud-group">
+              <button type="button" class="jma2-dd-btn-sm hint" id="dd-hint-btn">💡 ヒント</button>
+              <button type="button" class="jma2-dd-btn-sm finish" id="dd-finish-btn" style="display:none;">🏁 記録して終了</button>
+              <button type="button" class="jma2-dd-btn-sm exit" id="dd-exit-btn">🚪 終了</button>
+            </div>
+          </div>
+
+          <div class="jma2-dd-buddy">
+            <div class="jma2-dd-avatar" id="dd-avatar" style="background:${escapeHtml(avatar.color || '#d97706')}">${escapeHtml(avatar.icon || '🕵️')}</div>
+            <div class="jma2-dd-bubble">
+              <div class="jma2-dd-bubble-top">
+                <strong>${escapeHtml(avatar.name || 'データ探偵ホームズ')}</strong>
+                <span class="jma2-dd-topic" id="dd-topic">データ推理</span>
+              </div>
+              <div id="dd-speech">証拠データを分析して、事件の謎を解き明かそう！</div>
+            </div>
+          </div>
+
+          <div class="jma2-dd-hint-box" id="dd-hint-box"></div>
+
+          <div class="jma2-dd-case-folder" id="dd-case-folder">
+            <div class="jma2-dd-stamp">🔍 CASE SOLVED!</div>
+            <div class="jma2-dd-case-header">
+              <div class="jma2-dd-case-title" id="dd-case-title">🗂️ 事件ファイル</div>
+              <span class="jma2-dd-case-tag">CONFIDENTIAL EVIDENCE</span>
+            </div>
+            <div id="dd-visual-wrap"></div>
+          </div>
+
+          <div class="jma2-dd-prompt" id="dd-prompt"></div>
+          <div class="jma2-dd-choices" id="dd-choices"></div>
+
+          <div class="jma2-dd-feedback" id="dd-feedback">
+            <div class="jma2-dd-fb-title" id="dd-fb-title"></div>
+            <div class="jma2-dd-fb-body" id="dd-fb-body"></div>
+            <button type="button" class="jma2-dd-next-btn" id="dd-next-btn">▶ 次の事件ファイルへ (Enter)</button>
+          </div>
+        </div>
+      `;
+
+      const rootEl = container.querySelector('#jma2-dd-root');
+      const progPill = container.querySelector('#dd-prog-pill');
+      const progBar = container.querySelector('#dd-prog-bar');
+      const progFill = container.querySelector('#dd-prog-fill');
+      const scorePill = container.querySelector('#dd-score-pill');
+      const comboPill = container.querySelector('#dd-combo-pill');
+      const hintBtn = container.querySelector('#dd-hint-btn');
+      const finishBtn = container.querySelector('#dd-finish-btn');
+      const exitBtn = container.querySelector('#dd-exit-btn');
+      const avatarEl = container.querySelector('#dd-avatar');
+      const topicEl = container.querySelector('#dd-topic');
+      const speechEl = container.querySelector('#dd-speech');
+      const hintBoxEl = container.querySelector('#dd-hint-box');
+      const caseFolderEl = container.querySelector('#dd-case-folder');
+      const caseTitleEl = container.querySelector('#dd-case-title');
+      const visualWrapEl = container.querySelector('#dd-visual-wrap');
+      const promptEl = container.querySelector('#dd-prompt');
+      const choicesEl = container.querySelector('#dd-choices');
+      const feedbackEl = container.querySelector('#dd-feedback');
+      const fbTitleEl = container.querySelector('#dd-fb-title');
+      const fbBodyEl = container.querySelector('#dd-fb-body');
+      const nextBtn = container.querySelector('#dd-next-btn');
+
+      function say(msg, cheer) {
+        speechEl.innerHTML = msg;
+        if (cheer) {
+          avatarEl.classList.remove('cheer');
+          void avatarEl.offsetWidth;
+          avatarEl.classList.add('cheer');
+        }
+      }
+
+      function updateHud() {
+        if (mode === 'challenge') {
+          const shown = Math.min(idx + 1, initialTotal);
+          progPill.textContent = `事件 ${shown} / ${initialTotal}`;
+          progBar.style.display = 'block';
+          progFill.style.width = `${Math.round((totalCount / Math.max(1, initialTotal)) * 100)}%`;
+          finishBtn.style.display = 'none';
+        } else {
+          const hearts = '❤️'.repeat(Math.max(0, lives)) + '🖤'.repeat(Math.max(0, 3 - lives));
+          progPill.textContent = `${hearts}  解決 ${correctCount}件`;
+          progBar.style.display = 'none';
+          finishBtn.style.display = totalCount > 0 ? 'inline-block' : 'none';
+        }
+        scorePill.textContent = `⭐ ${score} pts`;
+        if (combo >= 3) {
+          comboPill.textContent = `🔥 FEVER ×2 (${combo}連続!)`;
+          comboPill.classList.add('fever');
+          rootEl.classList.add('fever-mode');
+        } else {
+          comboPill.textContent = `⚡ ${combo} COMBO`;
+          comboPill.classList.remove('fever');
+          rootEl.classList.remove('fever-mode');
+        }
+      }
+
+      function renderAveragesVisual(vp, animatePop) {
+        const rawVals = Array.isArray(vp.values) ? vp.values.map(Number).filter(Number.isFinite) : [5, 8, 12, 9, 6];
+        const unit = vp.unit ? String(vp.unit) : '';
+        const list = isSorted ? rawVals.slice().sort((a, b) => a - b) : rawVals.slice();
+        const n = list.length;
+        const midLo = Math.floor((n - 1) / 2);
+        const midHi = Math.floor(n / 2);
+
+        const cardsHtml = list.map((v, i) => {
+          const isMid = isSorted && (i === midLo || i === midHi);
+          const isEnd = isSorted && (i === 0 || i === n - 1);
+          const rankLabel = isSorted
+            ? (isMid ? '★真ん中' : i === 0 ? '最小' : i === n - 1 ? '最大' : `${i + 1}番目`)
+            : `No.${i + 1}`;
+          return `
+            <div class="jma2-dd-num-card${animatePop ? ' sorted-pop' : ''}${isMid ? ' is-mid' : isEnd ? ' is-end' : ''}">
+              <div class="jma2-dd-card-rank">${rankLabel}</div>
+              <div class="jma2-dd-card-val">${v}</div>
+              ${unit ? `<div class="jma2-dd-card-unit">${escapeHtml(unit)}</div>` : ''}
+            </div>
+          `;
+        }).join('');
+
+        visualWrapEl.innerHTML = `
+          <div class="jma2-dd-avg-toolbar">
+            <span style="font-size:0.84rem;font-weight:800;color:#cbd5e1;">📋 証拠データ（全 ${n} 個）</span>
+            <button type="button" class="jma2-dd-sort-btn${isSorted ? ' is-sorted' : ''}" id="dd-sort-btn">
+              ${isSorted ? '✅ 小さい順に整列中！（[S]で元に戻す）' : '📶 小さい順に並べる！（[S]キー）'}
+            </button>
+          </div>
+          <div class="jma2-dd-cards-row">${cardsHtml}</div>
+          <div class="jma2-dd-sort-note">
+            ${isSorted
+              ? '✨ 昇順ソート完了！最小・最大（範囲）や★真ん中（中央値）が一目でわかるね！'
+              : '💡 ヒント：「小さい順に並べる！」ボタンを押すと中央値や範囲が見つけやすくなるよ！'}
+          </div>
+        `;
+
+        const sortBtn = visualWrapEl.querySelector('#dd-sort-btn');
+        if (sortBtn) {
+          sortBtn.addEventListener('click', toggleSort);
+        }
+      }
+
+      function toggleSort() {
+        if (destroyed || currentProblem.submode !== 'averages') return;
+        isSorted = !isSorted;
+        playSfx('move');
+        renderAveragesVisual(currentProblem.visual_params, true);
+        if (isSorted) {
+          say('シャキーン！カードを小さい順に並べ替えたよ！真ん中や両端をチェックしよう！', true);
+        }
+      }
+
+      function renderEvidenceVisual(revealed) {
+        const p = currentProblem;
+        if (p.submode === 'averages') {
+          renderAveragesVisual(p.visual_params, false);
+        } else if (p.submode === 'histogram') {
+          visualWrapEl.innerHTML = renderHistogramSVG(p.visual_params, revealed);
+        } else {
+          visualWrapEl.innerHTML = renderBoxplotSVG(p.visual_params, revealed);
+        }
+      }
+
+      function maybeFetchMore() {
+        if (mode !== 'endless' || fetchingMore || destroyed) return;
+        if (queue.length - idx > 3) return;
+        if (typeof cfg.fetchMoreProblems === 'function') {
+          fetchingMore = true;
+          Promise.resolve(cfg.fetchMoreProblems())
+            .then((more) => {
+              if (destroyed) return;
+              const list = Array.isArray(more) ? more : (more && Array.isArray(more.problems) ? more.problems : []);
+              if (list.length > 0) {
+                list.forEach((p, i) => queue.push(normalizeProblem(p, queue.length + i)));
+              }
+            })
+            .catch(() => {})
+            .finally(() => { fetchingMore = false; });
+        }
+      }
+
+      function finishGame() {
+        if (phase === 'ended' || destroyed) return;
+        phase = 'ended';
+        playSfx('clear');
+        const summary = {
+          game_id: gameId,
+          level,
+          mode,
+          score,
+          max_combo: maxCombo,
+          correct_count: correctCount,
+          total_count: totalCount,
+          mistakes: mistakes.slice()
+        };
+        if (typeof cbs.onFinish === 'function') cbs.onFinish(summary);
+      }
+
+      function submitChoice(choiceIdx) {
+        if (phase !== 'playing' || destroyed) return;
+        const p = currentProblem;
+        if (choiceIdx < 0 || choiceIdx >= p.choices.length) return;
+
+        phase = 'feedback';
+        const isCorrect = choiceIdx === p.answer_index;
+        const btns = choicesEl.querySelectorAll('.jma2-dd-choice-btn');
+        btns.forEach((b, i) => {
+          b.disabled = true;
+          if (i === p.answer_index) b.classList.add('is-correct');
+          else if (i === choiceIdx && !isCorrect) b.classList.add('is-wrong');
+        });
+
+        // Reveal visual highlight (e.g. boxplot interval / histogram mode bin)
+        if (p.submode === 'averages' && !isSorted) {
+          isSorted = true;
+        }
+        renderEvidenceVisual(true);
+
+        totalCount += 1;
+        if (isCorrect) {
+          correctCount += 1;
+          combo += 1;
+          if (combo > maxCombo) maxCombo = combo;
+          const mult = combo >= 3 ? 2 : 1;
+          const gained = (100 + Math.min(80, (combo - 1) * 20)) * mult;
+          score += gained;
+
+          caseFolderEl.classList.add('is-solved');
+
+          if (combo === 3) {
+            playSfx('fever');
+            say('🔥 <strong>FEVER ×2 突入!!</strong> 名探偵の冴えわたる推理だね！！', true);
+          } else if (combo > 3) {
+            playSfx('combo');
+            say(`${combo}件連続で事件解決！完全無欠のデータ探偵だ！✨`, true);
+          } else {
+            playSfx('correct');
+            say(`バンッ！「CASE SOLVED!」鮮やかに謎を解いたね！（+${gained} pts）`, true);
+          }
+
+          feedbackEl.className = 'jma2-dd-feedback visible ok';
+          fbTitleEl.textContent = `🔍 CASE SOLVED!! 完璧なデータ推理！（+${gained} pts${mult === 2 ? ' 🔥FEVER×2' : ''}）`;
+          fbBodyEl.innerHTML = renderMath(p.explanation);
+        } else {
+          combo = 0;
+          if (mode === 'endless') lives = Math.max(0, lives - 1);
+          mistakes.push({
+            id: p.id,
+            prompt: `${p.case_title} / ${p.prompt}`,
+            expected: p.expected,
+            user_answer: String(p.choices[choiceIdx] || ''),
+            hint: p.hint,
+            explanation: p.explanation,
+            topic: p.topic
+          });
+          playSfx('wrong');
+          say('おしい！証拠グラフのハイライトと解説を確認して、次の事件でリベンジしよう！', false);
+
+          feedbackEl.className = 'jma2-dd-feedback visible ng';
+          fbTitleEl.innerHTML = `💡 おしい！正解は ${renderMath(p.expected)} だよ！`;
+          fbBodyEl.innerHTML = renderMath(p.explanation);
+        }
+
+        const willEnd = (mode === 'endless' && lives <= 0) ||
+          (mode === 'challenge' && idx + 1 >= initialTotal);
+        nextBtn.textContent = willEnd ? '🏆 結果を見る (Enter)' : '▶ 次の事件ファイルへ (Enter)';
+        updateHud();
+      }
+
+      function advanceNext() {
+        if (phase !== 'feedback' || destroyed) return;
+        playSfx('click');
+        if (mode === 'endless' && lives <= 0) {
+          finishGame();
+          return;
+        }
+        if (mode === 'challenge' && idx + 1 >= initialTotal) {
+          finishGame();
+          return;
+        }
+        idx += 1;
+        maybeFetchMore();
+        loadProblem();
+      }
+
+      function loadProblem() {
+        if (destroyed) return;
+        if (idx >= queue.length) {
+          if (mode === 'endless') {
+            buildFallbackProblems().forEach((p, i) => queue.push(normalizeProblem(p, queue.length + i)));
+          } else {
+            finishGame();
+            return;
+          }
+        }
+        currentProblem = queue[idx];
+        phase = 'playing';
+        isSorted = false;
+
+        caseFolderEl.classList.remove('is-solved');
+        caseTitleEl.textContent = `🗂️ ${currentProblem.case_title}`;
+        topicEl.textContent = currentProblem.topic;
+        promptEl.innerHTML = renderMath(currentProblem.prompt);
+        hintBoxEl.classList.remove('visible');
+        hintBoxEl.innerHTML = `💡 <strong>ヒント：</strong>${renderMath(currentProblem.hint)}`;
+        feedbackEl.className = 'jma2-dd-feedback';
+
+        renderEvidenceVisual(false);
+
+        choicesEl.innerHTML = currentProblem.choices.map((ch, i) => `
+          <button type="button" class="jma2-dd-choice-btn" data-idx="${i}">
+            <span class="jma2-dd-keycap">${i + 1}</span>
+            <span>${renderMath(ch)}</span>
+          </button>
+        `).join('');
+        choicesEl.querySelectorAll('.jma2-dd-choice-btn').forEach((btn) => {
+          btn.addEventListener('click', () => submitChoice(Number(btn.getAttribute('data-idx'))));
+        });
+
+        const msg = currentProblem.submode === 'averages'
+          ? '「小さい順に並べる！」ボタンを使うと、中央値・範囲・最頻値がすぐに見抜けるよ！'
+          : currentProblem.submode === 'histogram'
+            ? '棒グラフの高さ（度数）と合計度数をチェックして答えを推理しよう！'
+            : '箱ひげ図の目盛り（最小・Q1・Q2・Q3・最大）を読み取って謎を解こう！';
+        say(msg, false);
+        updateHud();
+      }
+
+      nextBtn.addEventListener('click', advanceNext);
+      hintBtn.addEventListener('click', () => {
+        playSfx('click');
+        hintBoxEl.classList.toggle('visible');
+        if (hintBoxEl.classList.contains('visible')) {
+          say('ヒントを開いたよ！データの特徴をつかもう！', false);
+        }
+      });
+      finishBtn.addEventListener('click', finishGame);
+      exitBtn.addEventListener('click', () => {
+        playSfx('click');
+        destroy();
+        if (typeof cbs.onExit === 'function') cbs.onExit();
+      });
+
+      function onKeyDown(e) {
+        if (destroyed) return;
+        if (e.ctrlKey || e.metaKey || e.altKey) return;
+        const tag = e.target && e.target.tagName;
+        if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+
+        if (phase === 'feedback') {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            advanceNext();
+          }
+          return;
+        }
+        if (phase === 'playing') {
+          if ((e.key === 's' || e.key === 'S') && currentProblem.submode === 'averages') {
+            e.preventDefault();
+            toggleSort();
+          } else if (['1', '2', '3', '4'].includes(e.key)) {
+            e.preventDefault();
+            submitChoice(Number(e.key) - 1);
+          }
+        }
+      }
+
+      window.addEventListener('keydown', onKeyDown);
+
+      function destroy() {
+        if (destroyed) return;
+        destroyed = true;
+        timers.forEach((id) => clearTimeout(id));
+        timers.clear();
+        window.removeEventListener('keydown', onKeyDown);
+        container.innerHTML = '';
+      }
+
+      loadProblem();
+      return { destroy };
+    }
+  };
+})();
+
+</script>

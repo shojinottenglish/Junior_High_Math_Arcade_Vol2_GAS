@@ -43,6 +43,24 @@
   --danger-soft: #fee2e2;
   --danger-border: #fca5a5;
 
+  /* 10-Game Theme-Safe Accent Palette (Zero Purple) */
+  --game-ocean: #0284c7;
+  --game-ocean-soft: #e0f2fe;
+  --game-emerald: #059669;
+  --game-emerald-soft: #d1fae5;
+  --game-coral: #ea580c;
+  --game-coral-soft: #ffedd5;
+  --game-gold: #ca8a04;
+  --game-gold-soft: #fef9c3;
+  --game-teal: #0d9488;
+  --game-teal-soft: #ccfbf1;
+  --game-amber: #d97706;
+  --game-amber-soft: #fef3c7;
+  --game-cyan: #0891b2;
+  --game-cyan-soft: #cffafe;
+  --game-crimson: #e11d48;
+  --game-crimson-soft: #ffe4e6;
+
   --shadow-sm: 0 1px 3px rgba(15, 23, 42, 0.06);
   --shadow-md: 0 6px 18px rgba(15, 23, 42, 0.08);
   --shadow-lg: 0 14px 36px rgba(15, 23, 42, 0.14);
@@ -96,6 +114,24 @@ html[data-theme="dark"] {
   --danger: #f87171;
   --danger-soft: rgba(248, 113, 113, 0.15);
   --danger-border: rgba(248, 113, 113, 0.4);
+
+  /* 10-Game Theme-Safe Accent Palette for Projector Dark Mode (Zero Purple) */
+  --game-ocean: #38bdf8;
+  --game-ocean-soft: rgba(56, 189, 248, 0.16);
+  --game-emerald: #34d399;
+  --game-emerald-soft: rgba(52, 211, 153, 0.16);
+  --game-coral: #fb923c;
+  --game-coral-soft: rgba(251, 146, 60, 0.17);
+  --game-gold: #fbbf24;
+  --game-gold-soft: rgba(251, 191, 36, 0.16);
+  --game-teal: #2dd4bf;
+  --game-teal-soft: rgba(45, 212, 191, 0.16);
+  --game-amber: #f59e0b;
+  --game-amber-soft: rgba(245, 158, 11, 0.18);
+  --game-cyan: #22d3ee;
+  --game-cyan-soft: rgba(34, 211, 238, 0.16);
+  --game-crimson: #fb7185;
+  --game-crimson-soft: rgba(251, 113, 133, 0.17);
 
   --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.3);
   --shadow-md: 0 6px 18px rgba(0, 0, 0, 0.38);
@@ -712,7 +748,260 @@ html[data-theme="dark"] .seg-btn.mode-active {
 }
 
 /* ==========================================================================
-   Lobby — 6 Big Game Cards Grid
+   Lobby — Full 22-Chapter Textbook Curriculum Map Panel
+   ========================================================================== */
+.curriculum-panel {
+  background: var(--bg-surface);
+  border: 2px solid var(--border-subtle);
+  border-left: 5px solid var(--accent);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-sm);
+  margin-bottom: 1.4rem;
+  overflow: hidden;
+}
+
+.curriculum-header {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.9rem;
+  flex-wrap: wrap;
+  padding: 0.95rem 1.2rem;
+  background: var(--bg-surface);
+  border: none;
+  text-align: left;
+  transition: background-color 0.14s ease;
+}
+
+.curriculum-header:hover {
+  background: var(--bg-subtle);
+}
+
+.curriculum-header-left {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.curriculum-title {
+  font-size: 1.06rem;
+  font-weight: 800;
+  color: var(--ink-primary);
+}
+
+.curriculum-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.18rem 0.62rem;
+  border-radius: 999px;
+  background: var(--success-soft);
+  color: var(--success);
+  border: 1px solid var(--success-border);
+  font-size: 0.76rem;
+  font-weight: 800;
+}
+
+.curriculum-toggle-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.34rem 0.78rem;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  border: 1.5px solid var(--accent-border);
+  font-size: 0.8rem;
+  font-weight: 800;
+  flex-shrink: 0;
+}
+
+.curriculum-body {
+  padding: 0.95rem 1.2rem 1.2rem;
+  border-top: 1.5px solid var(--border-subtle);
+  background: var(--bg-page);
+}
+
+.curriculum-body[hidden] {
+  display: none;
+}
+
+.curriculum-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.85rem;
+  flex-wrap: wrap;
+  margin-bottom: 0.9rem;
+}
+
+.grade-tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  flex-wrap: wrap;
+  background: var(--bg-subtle);
+  padding: 0.3rem;
+  border-radius: var(--radius-md);
+  border: 1.5px solid var(--border-subtle);
+}
+
+.grade-tab-btn {
+  padding: 0.45rem 0.9rem;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--ink-secondary);
+  font-size: 0.86rem;
+  font-weight: 800;
+  transition: background-color 0.14s ease, color 0.14s ease;
+}
+
+.grade-tab-btn:hover {
+  background: var(--bg-hover);
+  color: var(--ink-primary);
+}
+
+.grade-tab-btn.active {
+  background: var(--accent);
+  color: #ffffff;
+  box-shadow: var(--shadow-sm);
+}
+
+html[data-theme="dark"] .grade-tab-btn.active {
+  color: #0f172a;
+}
+
+.curriculum-hint {
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--ink-muted);
+}
+
+.curriculum-chapters-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(265px, 1fr));
+  gap: 0.72rem;
+}
+
+.curriculum-chapter-card {
+  display: flex;
+  align-items: stretch;
+  background: var(--bg-surface);
+  border: 1.5px solid var(--border-subtle);
+  border-left: 4px solid var(--card-accent, var(--accent));
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  box-shadow: var(--shadow-sm);
+  transition: transform 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
+}
+
+.curriculum-chapter-card:hover {
+  transform: translateY(-2px);
+  border-color: var(--card-accent, var(--accent));
+  box-shadow: var(--shadow-md);
+}
+
+.chapter-main-btn {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.36rem;
+  padding: 0.72rem 0.82rem;
+  background: transparent;
+  border: none;
+  text-align: left;
+}
+
+.chapter-main-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.chapter-card-head {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.45rem;
+}
+
+.chapter-num-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.1rem 0.48rem;
+  border-radius: 6px;
+  background: var(--bg-subtle);
+  color: var(--ink-secondary);
+  font-size: 0.74rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.chapter-level-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.1rem 0.5rem;
+  border-radius: 999px;
+  background: var(--card-accent-soft, var(--accent-soft));
+  color: var(--card-accent, var(--accent));
+  font-size: 0.72rem;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+}
+
+.chapter-title {
+  font-size: 0.92rem;
+  font-weight: 800;
+  color: var(--ink-primary);
+  line-height: 1.38;
+}
+
+.chapter-game-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  font-size: 0.78rem;
+  font-weight: 800;
+  color: var(--card-accent, var(--accent));
+  margin-top: 0.05rem;
+}
+
+.chapter-quick-btn {
+  width: 44px;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--bg-subtle);
+  border: none;
+  border-left: 1px solid var(--border-subtle);
+  color: var(--warm);
+  font-size: 1.05rem;
+  font-weight: 900;
+  transition: background-color 0.14s ease, color 0.14s ease;
+}
+
+.chapter-quick-btn:hover:not(:disabled) {
+  background: var(--warm);
+  color: #ffffff;
+}
+
+html[data-theme="dark"] .chapter-quick-btn:hover:not(:disabled) {
+  color: #0f172a;
+}
+
+.chapter-quick-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* ==========================================================================
+   Lobby — 10 Big Game Cards Grid & Category Filter Chips
    ========================================================================== */
 .section-heading {
   display: flex;
@@ -720,7 +1009,7 @@ html[data-theme="dark"] .seg-btn.mode-active {
   justify-content: space-between;
   gap: 0.75rem;
   flex-wrap: wrap;
-  margin-bottom: 1rem;
+  margin-bottom: 0.85rem;
 }
 
 .section-heading h1,
@@ -733,6 +1022,112 @@ html[data-theme="dark"] .seg-btn.mode-active {
   font-size: 0.9rem;
   color: var(--ink-secondary);
   font-weight: 600;
+}
+
+.game-category-bar {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  margin-bottom: 1.05rem;
+}
+
+.cat-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.42rem;
+  padding: 0.46rem 0.92rem;
+  border-radius: 999px;
+  border: 1.5px solid var(--border-strong);
+  background: var(--bg-surface);
+  color: var(--ink-secondary);
+  font-size: 0.86rem;
+  font-weight: 800;
+  transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease, transform 0.12s ease;
+}
+
+.cat-chip:hover {
+  background: var(--bg-subtle);
+  color: var(--ink-primary);
+  border-color: var(--accent-border);
+}
+
+.cat-chip.active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #ffffff;
+  box-shadow: var(--shadow-sm);
+}
+
+html[data-theme="dark"] .cat-chip.active {
+  color: #0f172a;
+}
+
+.cat-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.4rem;
+  height: 1.32rem;
+  padding: 0 0.38rem;
+  border-radius: 999px;
+  background: var(--bg-subtle);
+  color: var(--ink-secondary);
+  font-size: 0.74rem;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+}
+
+.cat-chip.active .cat-count {
+  background: rgba(255, 255, 255, 0.24);
+  color: #ffffff;
+}
+
+html[data-theme="dark"] .cat-chip.active .cat-count {
+  background: rgba(15, 23, 42, 0.22);
+  color: #0f172a;
+}
+
+/* Theme-Safe Per-Game Accent Mapping (All 10 Games — Zero Purple) */
+[data-game-id="elevator"] {
+  --card-accent: var(--game-ocean);
+  --card-accent-soft: var(--game-ocean-soft);
+}
+[data-game-id="balance"] {
+  --card-accent: var(--game-emerald);
+  --card-accent-soft: var(--game-emerald-soft);
+}
+[data-game-id="graph_shooter"] {
+  --card-accent: var(--game-coral);
+  --card-accent-soft: var(--game-coral-soft);
+}
+[data-game-id="algebra_drop"] {
+  --card-accent: var(--game-ocean);
+  --card-accent-soft: var(--game-ocean-soft);
+}
+[data-game-id="geometry_bridge"] {
+  --card-accent: var(--game-emerald);
+  --card-accent-soft: var(--game-emerald-soft);
+}
+[data-game-id="boss_rpg"] {
+  --card-accent: var(--game-gold);
+  --card-accent-soft: var(--game-gold-soft);
+}
+[data-game-id="double_balance"] {
+  --card-accent: var(--game-teal);
+  --card-accent-soft: var(--game-teal-soft);
+}
+[data-game-id="prob_treasure"] {
+  --card-accent: var(--game-amber);
+  --card-accent-soft: var(--game-amber-soft);
+}
+[data-game-id="data_detective"] {
+  --card-accent: var(--game-cyan);
+  --card-accent-soft: var(--game-cyan-soft);
+}
+[data-game-id="solid_factory"] {
+  --card-accent: var(--game-crimson);
+  --card-accent-soft: var(--game-crimson-soft);
 }
 
 .games-grid {
@@ -772,13 +1167,29 @@ html[data-theme="dark"] .seg-btn.mode-active {
   width: 54px;
   height: 54px;
   border-radius: 14px;
-  background: var(--bg-subtle);
+  background: var(--card-accent-soft, var(--bg-subtle));
+  border: 1.5px solid var(--card-accent, var(--border-subtle));
   display: flex;
   align-items: center;
   justify-content: center;
   font-size: 1.85rem;
   line-height: 1;
   flex-shrink: 0;
+}
+
+.game-new-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.12rem 0.48rem;
+  border-radius: 999px;
+  background: var(--warm-soft);
+  color: var(--warm);
+  border: 1px solid var(--warm-border);
+  font-size: 0.68rem;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  margin-left: 0.35rem;
+  vertical-align: middle;
 }
 
 .game-best-box {
@@ -1502,15 +1913,51 @@ html[data-theme="dark"] .char-card.active-partner .char-partner-btn {
   margin-bottom: 0.55rem;
 }
 
+.revenge-filters .seg-btn {
+  border: 1.5px solid var(--border-subtle);
+  background: var(--bg-surface);
+  padding: 0.38rem 0.72rem;
+  font-size: 0.82rem;
+}
+.revenge-filters .seg-btn:hover {
+  border-color: var(--border-strong);
+}
+.revenge-filters .seg-btn.active {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+.revenge-filters .seg-btn.rev-chip-empty {
+  opacity: 0.56;
+}
+.revenge-filters .seg-btn.rev-chip-empty.active {
+  opacity: 1;
+}
+
 /* ==========================================================================
    Class Leaderboard (Projector-Friendly Big Typography)
    ========================================================================== */
 .leaderboard-tabs {
   display: flex;
   align-items: center;
-  gap: 0.45rem;
+  gap: 0.42rem;
   flex-wrap: wrap;
   margin-bottom: 1.15rem;
+}
+
+.leaderboard-tabs .seg-btn {
+  border: 1.5px solid var(--border-subtle);
+  background: var(--bg-surface);
+  padding: 0.4rem 0.76rem;
+  font-size: 0.83rem;
+}
+
+.leaderboard-tabs .seg-btn:hover {
+  border-color: var(--border-strong);
+}
+
+.leaderboard-tabs .seg-btn.active {
+  background: var(--accent);
+  border-color: var(--accent);
 }
 
 .leaderboard-board {
@@ -1912,8 +2359,23 @@ html[data-theme="dark"] .lesson-rule-num {
   .result-stats-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-  .games-grid {
+  .games-grid,
+  .curriculum-chapters-grid {
     grid-template-columns: 1fr;
+  }
+  .curriculum-header,
+  .curriculum-body {
+    padding-left: 0.9rem;
+    padding-right: 0.9rem;
+  }
+  .grade-tabs {
+    width: 100%;
+  }
+  .grade-tab-btn {
+    flex: 1;
+    text-align: center;
+    padding: 0.42rem 0.55rem;
+    font-size: 0.8rem;
   }
   .tool-label {
     display: none;

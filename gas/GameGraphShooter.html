@@ -483,6 +483,9 @@
   function formatFuncFormula(funcType, a, b) {
     const aNum = Number(a);
     const bNum = Number(b);
+    if (funcType === 'inverse') {
+      return `y = ${formatNum(aNum)} / x`;
+    }
     if (funcType === 'quadratic') {
       if (approxEq(aNum, 0)) return 'y = 0';
       if (approxEq(aNum, 1)) return 'y = x²';
@@ -514,7 +517,21 @@
     return `y = ${termA}${termB}`;
   }
 
+  function formatFuncFormulaHtml(funcType, a, b) {
+    if (funcType === 'inverse') {
+      const aNum = Number(a);
+      const sign = aNum < 0 ? '− ' : '';
+      const absA = formatNum(Math.abs(aNum));
+      return `y = ${sign}<span style="display:inline-flex;flex-direction:column;align-items:center;vertical-align:middle;line-height:1.05;font-size:0.78em;margin:0 3px;"><span style="border-bottom:2px solid currentColor;padding:0 5px;">${escapeHtml(absA)}</span><span style="padding:1px 5px 0;">x</span></span>`;
+    }
+    return escapeHtml(formatFuncFormula(funcType, a, b));
+  }
+
   function evalFunc(funcType, a, b, x) {
+    if (funcType === 'inverse') {
+      if (Math.abs(x) < 1e-6) return NaN;
+      return a / x;
+    }
     if (funcType === 'quadratic') return a * x * x;
     if (funcType === 'proportion') return a * x;
     return a * x + b;
@@ -566,19 +583,40 @@
         hint: '上に開く放物線だよ！点 (2, 2) を y = ax² に代入してみよう！',
         explanation: 'y = ax² に (2, 2) を代入すると 2 = 4a より a = 0.5（1/2）になるよ！',
         expected: 'y = 0.5x²'
+      },
+      {
+        id: 'gs_fb_4',
+        topic: '反比例レーザー y = a/x',
+        func_type: 'inverse',
+        target_a: 6,
+        target_b: 0,
+        targets: [[2, 3], [3, 2], [-2, -3]],
+        equation_display: '$y = \\frac{6}{x}$',
+        a_options: [-6, -4, -3, -2, 2, 3, 4, 6],
+        b_options: [0],
+        prompt: '双曲線レーザーで 2つの象限の UFO を同時に撃ちぬけ！',
+        hint: '反比例 y = a/x では、いつでも x × y = a になるよ！',
+        explanation: '点 (2, 3) を通るので a = 2 × 3 = 6！式は y = 6/x の双曲線だよ！',
+        expected: 'y = 6 / x'
       }
     ];
   }
 
   function normalizeProblem(raw, idx) {
     const p = raw || {};
-    const funcType = (p.func_type === 'linear' || p.func_type === 'quadratic' || p.func_type === 'proportion')
+    const funcType = (p.func_type === 'linear' || p.func_type === 'quadratic' || p.func_type === 'proportion' || p.func_type === 'inverse')
       ? p.func_type
       : 'linear';
-    const targetA = Number.isFinite(Number(p.target_a)) ? Number(p.target_a) : 1;
+    let targetA = Number.isFinite(Number(p.target_a)) ? Number(p.target_a) : (funcType === 'inverse' ? 6 : 1);
+    if (funcType === 'inverse' && approxEq(targetA, 0)) targetA = 6;
     const targetB = funcType === 'linear' && Number.isFinite(Number(p.target_b)) ? Number(p.target_b) : 0;
 
-    let aOpts = Array.isArray(p.a_options) ? p.a_options.map(Number).filter(Number.isFinite) : [-2, -1, -0.5, 0.5, 1, 2];
+    let aOpts = Array.isArray(p.a_options)
+      ? p.a_options.map(Number).filter(Number.isFinite)
+      : (funcType === 'inverse' ? [-6, -4, -3, -2, 2, 3, 4, 6] : [-2, -1, -0.5, 0.5, 1, 2]);
+    if (funcType === 'inverse') {
+      aOpts = aOpts.filter((v) => !approxEq(v, 0));
+    }
     if (!aOpts.some((v) => approxEq(v, targetA))) aOpts.push(targetA);
     aOpts = Array.from(new Set(aOpts)).sort((x, y) => x - y);
 
@@ -594,25 +632,49 @@
       ? p.targets.filter((t) => Array.isArray(t) && t.length >= 2).map((t) => [Number(t[0]), Number(t[1])])
       : [];
     if (targets.length === 0) {
-      for (const tx of [-2, 1, 2]) {
-        const ty = evalFunc(funcType, targetA, targetB, tx);
-        if (Math.abs(ty) <= 6) targets.push([tx, ty]);
+      if (funcType === 'inverse') {
+        for (const tx of [-3, -2, -1, 1, 2, 3, 4, 6]) {
+          const ty = evalFunc(funcType, targetA, 0, tx);
+          if (Number.isInteger(ty) && Math.abs(ty) <= 6) {
+            targets.push([tx, ty]);
+            if (targets.length >= 3) break;
+          }
+        }
+      } else {
+        for (const tx of [-2, 1, 2]) {
+          const ty = evalFunc(funcType, targetA, targetB, tx);
+          if (Number.isFinite(ty) && Math.abs(ty) <= 6) targets.push([tx, ty]);
+        }
       }
     }
 
     const eqPlain = formatFuncFormula(funcType, targetA, targetB);
+    const defaultTopic = funcType === 'inverse'
+      ? '反比例 y = a/x'
+      : funcType === 'quadratic'
+        ? '放物線 y = ax²'
+        : funcType === 'proportion'
+          ? '比例 y = ax'
+          : '一次関数 y = ax + b';
+    const defaultHint = funcType === 'inverse'
+      ? '反比例 y = a/x は「x × y = a」がいつでも一定だよ！ターゲットの座標をかけ算してみよう！'
+      : funcType === 'linear'
+        ? 'まず y 軸と交わる点（切片 b）と、右に1進んだときの変化（傾き a）を確認しよう！'
+        : 'ターゲットの座標 (x, y) を式に当てはめて a を探そう！';
+    const defaultEqDisp = funcType === 'inverse' ? `$y = \\frac{${formatNum(targetA)}}{x}$` : `$${eqPlain}$`;
+
     return {
       id: p.id || `gs_${idx}_${Date.now()}`,
-      topic: p.topic || (funcType === 'quadratic' ? '放物線 y = ax²' : funcType === 'proportion' ? '比例 y = ax' : '一次関数 y = ax + b'),
+      topic: p.topic || defaultTopic,
       func_type: funcType,
       target_a: targetA,
       target_b: targetB,
       targets,
-      equation_display: p.equation_display || `$${eqPlain}$`,
+      equation_display: p.equation_display || defaultEqDisp,
       a_options: aOpts,
       b_options: bOpts,
       prompt: p.prompt || 'ターゲットUFOをすべて貫通するグラフ式を合わせよう！',
-      hint: p.hint || (funcType === 'linear' ? 'まず y 軸と交わる点（切片 b）と、右に1進んだときの変化（傾き a）を確認しよう！' : 'ターゲットの座標 (x, y) を式に当てはめて a を探そう！'),
+      hint: p.hint || defaultHint,
       explanation: p.explanation || `すべてのターゲットを通るグラフは ${eqPlain} だよ！`,
       expected: p.expected != null ? String(p.expected) : eqPlain
     };
@@ -872,9 +934,9 @@
       function updateAimUI() {
         const a = getCurrentA();
         const b = getCurrentB();
-        aimEqEl.textContent = `照準: ${formatFuncFormula(currentProblem.func_type, a, b)}`;
+        aimEqEl.innerHTML = `照準: ${formatFuncFormulaHtml(currentProblem.func_type, a, b)}`;
         aValEl.textContent = `a = ${formatNum(a)}`;
-        bValEl.textContent = `b = ${formatNum(b)}`;
+        bValEl.textContent = currentProblem.func_type === 'inverse' ? 'b なし' : `b = ${formatNum(b)}`;
 
         const aBtns = aOptsEl.querySelectorAll('button');
         aBtns.forEach((btn, i) => btn.classList.toggle('selected', i === aIdx));
@@ -900,9 +962,11 @@
       }
 
       function buildDials() {
-        aLabelEl.textContent = currentProblem.func_type === 'quadratic'
-          ? '🎛️ 開き係数 a ダイヤル（A / D キー）'
-          : '🎛️ 傾き a ダイヤル（A / D キー）';
+        aLabelEl.textContent = currentProblem.func_type === 'inverse'
+          ? '🎛️ 比例定数 a ダイヤル（A / D キー）'
+          : currentProblem.func_type === 'quadratic'
+            ? '🎛️ 開き係数 a ダイヤル（A / D キー）'
+            : '🎛️ 傾き a ダイヤル（A / D キー）';
 
         aOptsEl.innerHTML = '';
         currentProblem.a_options.forEach((val, idx) => {
@@ -939,6 +1003,9 @@
         } else {
           bRowEl.style.display = 'none';
           bFixedEl.style.display = 'block';
+          bFixedEl.textContent = currentProblem.func_type === 'inverse'
+            ? '✨ 反比例 y = a/x は双曲線（x = 0 は通らない）なので切片 b ダイヤルは使わないよ！'
+            : '✨ このグラフは原点 (0, 0) を通るので切片 b = 0 で固定だよ！';
         }
       }
 
@@ -946,6 +1013,17 @@
         const ta = currentProblem.target_a;
         const tb = currentProblem.target_b;
         const ft = currentProblem.func_type;
+
+        if (ft === 'inverse') {
+          if (a * ta < 0) {
+            return `双曲線の象限（場所）が逆だよ！${ta > 0 ? '右上と左下（第1・第3象限）だから a はプラス' : '左上と右下（第2・第4象限）だから a はマイナス'}にしよう！`;
+          }
+          const sample = currentProblem.targets.find((t) => t[0] !== 0);
+          if (sample) {
+            return `おしい！反比例ではいつでも x × y = a になるよ！ターゲット (${sample[0]}, ${sample[1]}) の座標をかけ算してみよう！`;
+          }
+          return 'おしい！比例定数 a の大きさを調整して、双曲線レーザーがUFOを通るようにしよう！';
+        }
 
         if (ft === 'linear') {
           if (approxEq(a, ta) && !approxEq(b, tb)) {
@@ -1024,7 +1102,8 @@
 
         // Reset target hit flags for this shot
         targetStates.forEach((t) => {
-          t.willHit = Math.abs(evalFunc(currentProblem.func_type, laserA, laserB, t.x) - t.y) < 0.08;
+          const fy = evalFunc(currentProblem.func_type, laserA, laserB, t.x);
+          t.willHit = Number.isFinite(fy) && Math.abs(fy - t.y) < 0.08;
           t.destroyed = false;
           t.hitTriggered = false;
           t.wiggle = 0;
@@ -1223,11 +1302,13 @@
         }));
 
         topicEl.textContent = `🚀 ${currentProblem.topic}`;
-        funcKindEl.textContent = currentProblem.func_type === 'quadratic'
-          ? '放物線 y = ax²'
-          : currentProblem.func_type === 'proportion'
-            ? '比例 y = ax'
-            : '一次関数 y = ax + b';
+        funcKindEl.textContent = currentProblem.func_type === 'inverse'
+          ? '反比例 y = a/x（双曲線）'
+          : currentProblem.func_type === 'quadratic'
+            ? '放物線 y = ax²'
+            : currentProblem.func_type === 'proportion'
+              ? '比例 y = ax'
+              : '一次関数 y = ax + b';
         targetsListEl.textContent = `🎯 ターゲット座標: ${currentProblem.targets.map((t) => `(${t[0]}, ${t[1]})`).join(' / ')}`;
         hintBoxEl.classList.remove('visible');
         hintBoxEl.innerHTML = `💡 <strong>ヒント：</strong>${renderMath(currentProblem.hint)}`;
@@ -1238,7 +1319,9 @@
         setConsoleDisabled(false);
         updateAimUI();
         updateHud();
-        setBuddyMessage('座標ラベルを見ながら、点線レーザーが全UFOを通るようにダイヤルを合わせよう！');
+        setBuddyMessage(currentProblem.func_type === 'inverse'
+          ? '反比例は x × y = a！2本の双曲線レーザーが全UFOを通るように比例定数 a を合わせよう！'
+          : '座標ラベルを見ながら、点線レーザーが全UFOを通るようにダイヤルを合わせよう！');
         maybeFetchMoreEndless();
       }
 
@@ -1292,13 +1375,46 @@
       function traceCurve(funcType, a, b, g, maxX) {
         const startX = -6.3;
         const endX = maxX != null ? maxX : 6.3;
+        ctx.beginPath();
+
+        if (funcType === 'inverse') {
+          // Draw two strictly separate hyperbola branches (x < 0 and x > 0) — NEVER connect across x = 0!
+          const eps = 0.08;
+          const traceBranch = (xFrom, xTo) => {
+            if (xTo <= xFrom) return;
+            const steps = 160;
+            let started = false;
+            for (let i = 0; i <= steps; i++) {
+              const x = xFrom + ((xTo - xFrom) * i) / steps;
+              const y = evalFunc('inverse', a, 0, x);
+              if (!Number.isFinite(y) || y < -6.7 || y > 6.7) {
+                started = false;
+                continue;
+              }
+              const pt = worldToPx(x, y, g);
+              if (!started) {
+                ctx.moveTo(pt.x, pt.y);
+                started = true;
+              } else {
+                ctx.lineTo(pt.x, pt.y);
+              }
+            }
+          };
+          if (endX > startX) {
+            traceBranch(startX, Math.min(-eps, endX));
+          }
+          if (endX > eps) {
+            traceBranch(eps, endX);
+          }
+          return;
+        }
+
         const samples = 140;
         let started = false;
-        ctx.beginPath();
         for (let i = 0; i <= samples; i++) {
           const x = startX + ((endX - startX) * i) / samples;
           const y = evalFunc(funcType, a, b, x);
-          if (y < -6.6 || y > 6.6) {
+          if (!Number.isFinite(y) || y < -6.6 || y > 6.6) {
             started = false;
             continue;
           }
@@ -1523,17 +1639,19 @@
           ctx.stroke();
           ctx.setLineDash([]);
 
-          // Highlight intercept / vertex anchor
-          const anchorY = currentProblem.func_type === 'linear' ? curB : 0;
-          if (anchorY >= -6 && anchorY <= 6) {
-            const ap = worldToPx(0, anchorY, g);
-            ctx.fillStyle = currentProblem.func_type === 'linear' ? '#ec4899' : '#22d3ee';
-            ctx.beginPath();
-            ctx.arc(ap.x, ap.y, 5.5, 0, Math.PI * 2);
-            ctx.fill();
-            ctx.strokeStyle = '#fff';
-            ctx.lineWidth = 1.5;
-            ctx.stroke();
+          // Highlight intercept / vertex anchor (not applicable to inverse hyperbola since x != 0)
+          if (currentProblem.func_type !== 'inverse') {
+            const anchorY = currentProblem.func_type === 'linear' ? curB : 0;
+            if (anchorY >= -6 && anchorY <= 6) {
+              const ap = worldToPx(0, anchorY, g);
+              ctx.fillStyle = currentProblem.func_type === 'linear' ? '#ec4899' : '#22d3ee';
+              ctx.beginPath();
+              ctx.arc(ap.x, ap.y, 5.5, 0, Math.PI * 2);
+              ctx.fill();
+              ctx.strokeStyle = '#fff';
+              ctx.lineWidth = 1.5;
+              ctx.stroke();
+            }
           }
           ctx.restore();
         }
@@ -1559,9 +1677,9 @@
           ctx.stroke();
 
           // Laser beam tip spark
-          if (laserProgress < 1) {
+          if (laserProgress < 1 && (currentProblem.func_type !== 'inverse' || Math.abs(curMaxX) >= 0.08)) {
             const ty = evalFunc(currentProblem.func_type, laserA, laserB, curMaxX);
-            if (ty >= -6.5 && ty <= 6.5) {
+            if (Number.isFinite(ty) && ty >= -6.5 && ty <= 6.5) {
               const tp = worldToPx(curMaxX, ty, g);
               ctx.fillStyle = '#fff';
               ctx.beginPath();

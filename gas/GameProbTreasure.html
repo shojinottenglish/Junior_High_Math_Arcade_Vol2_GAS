@@ -1,0 +1,1218 @@
+<script>
+/* ============================================================================
+ * Game 8: トレジャー確率＆標本ラボ (Treasure Probability & Sampling Lab)
+ * Global: window.MathGameProbTreasure
+ * Contract: mount(container, config, callbacks) => { destroy() }
+ * ============================================================================ */
+(function () {
+  'use strict';
+
+  const STYLE_ID = 'jma2-prob-treasure-style';
+
+  function injectStyles() {
+    if (document.getElementById(STYLE_ID)) return;
+    const style = document.createElement('style');
+    style.id = STYLE_ID;
+    style.textContent = `
+      .jma2-pt-root {
+        font-family: 'Hiragino Kaku Gothic ProN', 'Yu Gothic', 'Meiryo', system-ui, -apple-system, sans-serif;
+        color: #f8fafc;
+        background: linear-gradient(155deg, #071926 0%, #0e2e44 48%, #1a1d3a 100%);
+        border-radius: 20px;
+        padding: 15px;
+        border: 2px solid rgba(45, 212, 191, 0.38);
+        box-shadow: 0 18px 44px rgba(2, 6, 23, 0.56);
+        user-select: none;
+        position: relative;
+        overflow: hidden;
+        max-width: 940px;
+        margin: 0 auto;
+        box-sizing: border-box;
+      }
+      .jma2-pt-root *, .jma2-pt-root *::before, .jma2-pt-root *::after {
+        box-sizing: border-box;
+      }
+      .jma2-pt-root.fever-mode {
+        border-color: #fbbf24;
+        box-shadow: 0 0 0 3px #fbbf24, 0 0 34px rgba(251, 191, 36, 0.55);
+      }
+
+      /* HUD */
+      .jma2-pt-hud {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        background: rgba(8, 23, 38, 0.82);
+        border: 1px solid rgba(45, 212, 191, 0.3);
+        border-radius: 14px;
+        padding: 10px 14px;
+        margin-bottom: 12px;
+      }
+      .jma2-pt-hud-group {
+        display: flex;
+        align-items: center;
+        gap: 9px;
+        flex-wrap: wrap;
+      }
+      .jma2-pt-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 5px 12px;
+        border-radius: 999px;
+        font-weight: 800;
+        font-size: 0.9rem;
+        background: rgba(30, 41, 59, 0.85);
+        border: 1px solid rgba(148, 163, 184, 0.3);
+      }
+      .jma2-pt-pill.score {
+        background: linear-gradient(135deg, rgba(245, 158, 11, 0.28), rgba(234, 179, 8, 0.14));
+        border-color: rgba(251, 191, 36, 0.58);
+        color: #fde68a;
+      }
+      .jma2-pt-pill.combo {
+        background: rgba(20, 184, 166, 0.24);
+        border-color: rgba(45, 212, 191, 0.5);
+        color: #99f6e4;
+      }
+      .jma2-pt-pill.combo.fever {
+        background: linear-gradient(135deg, #f97316, #eab308, #ec4899);
+        border-color: #fef08a;
+        color: #fff;
+        box-shadow: 0 0 18px rgba(251, 191, 36, 0.72);
+        animation: jma2PtPulse 0.7s infinite alternate;
+      }
+      @keyframes jma2PtPulse {
+        from { transform: scale(1); }
+        to { transform: scale(1.07); }
+      }
+      .jma2-pt-prog-bar {
+        width: 96px;
+        height: 8px;
+        background: rgba(148, 163, 184, 0.25);
+        border-radius: 999px;
+        overflow: hidden;
+      }
+      .jma2-pt-prog-fill {
+        height: 100%;
+        background: linear-gradient(90deg, #14b8a6, #fbbf24);
+        border-radius: 999px;
+        transition: width 0.35s ease;
+      }
+      .jma2-pt-btn-sm {
+        border: 1px solid rgba(45, 212, 191, 0.38);
+        background: rgba(15, 23, 42, 0.9);
+        color: #f8fafc;
+        border-radius: 10px;
+        padding: 6px 12px;
+        font-weight: 800;
+        font-size: 0.85rem;
+        cursor: pointer;
+        transition: transform 0.12s ease, background 0.15s ease;
+      }
+      .jma2-pt-btn-sm:hover { background: rgba(30, 41, 59, 0.98); transform: translateY(-1px); }
+      .jma2-pt-btn-sm.hint { border-color: rgba(250, 204, 21, 0.58); color: #fef08a; }
+      .jma2-pt-btn-sm.finish { border-color: rgba(52, 211, 153, 0.58); color: #a7f3d0; }
+      .jma2-pt-btn-sm.exit { border-color: rgba(248, 113, 113, 0.48); color: #fecaca; }
+
+      /* Buddy */
+      .jma2-pt-buddy {
+        display: flex;
+        align-items: center;
+        gap: 11px;
+        background: rgba(8, 23, 38, 0.8);
+        border: 1px solid rgba(45, 212, 191, 0.28);
+        border-radius: 14px;
+        padding: 9px 13px;
+        margin-bottom: 11px;
+      }
+      .jma2-pt-avatar {
+        width: 44px;
+        height: 44px;
+        border-radius: 50%;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 1.55rem;
+        flex-shrink: 0;
+        border: 2px solid rgba(255, 255, 255, 0.4);
+      }
+      .jma2-pt-avatar.cheer { animation: jma2PtHop 0.45s ease; }
+      @keyframes jma2PtHop {
+        0%, 100% { transform: translateY(0) scale(1); }
+        40% { transform: translateY(-7px) scale(1.1); }
+      }
+      .jma2-pt-bubble { flex: 1; font-size: 0.88rem; line-height: 1.45; color: #e2e8f0; }
+      .jma2-pt-bubble-top { display: flex; align-items: center; gap: 8px; margin-bottom: 2px; }
+      .jma2-pt-topic {
+        font-size: 0.74rem;
+        font-weight: 800;
+        padding: 2px 9px;
+        border-radius: 999px;
+        background: rgba(20, 184, 166, 0.28);
+        border: 1px solid rgba(45, 212, 191, 0.5);
+        color: #99f6e4;
+      }
+
+      .jma2-pt-hint-box {
+        display: none;
+        background: rgba(250, 204, 21, 0.14);
+        border: 1.5px solid rgba(250, 204, 21, 0.55);
+        color: #fef08a;
+        border-radius: 12px;
+        padding: 9px 13px;
+        margin-bottom: 11px;
+        font-size: 0.87rem;
+        line-height: 1.5;
+      }
+      .jma2-pt-hint-box.visible { display: block; }
+
+      /* Stage Grid: Lab Visual + Pirate Chest */
+      .jma2-pt-stage-grid {
+        display: grid;
+        grid-template-columns: 1.45fr 0.75fr;
+        gap: 12px;
+        margin-bottom: 12px;
+        align-items: stretch;
+      }
+      .jma2-pt-lab-card, .jma2-pt-chest-card {
+        background: rgba(10, 25, 42, 0.86);
+        border: 2px solid rgba(45, 212, 191, 0.35);
+        border-radius: 16px;
+        padding: 12px;
+        position: relative;
+        overflow: hidden;
+      }
+      .jma2-pt-chest-card {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        border-color: rgba(251, 191, 36, 0.42);
+        background: radial-gradient(circle at 50% 40%, rgba(180, 83, 9, 0.22), rgba(10, 25, 42, 0.92));
+      }
+      .jma2-pt-card-badge {
+        display: inline-block;
+        font-size: 0.74rem;
+        font-weight: 900;
+        padding: 3px 10px;
+        border-radius: 999px;
+        background: rgba(15, 23, 42, 0.85);
+        border: 1px solid rgba(45, 212, 191, 0.42);
+        color: #5eead4;
+        margin-bottom: 8px;
+      }
+
+      /* 6x6 Dice Matrix */
+      .jma2-pt-dice-grid {
+        display: grid;
+        grid-template-columns: 26px repeat(6, 1fr);
+        gap: 4px;
+        max-width: 390px;
+        margin: 0 auto;
+      }
+      .jma2-pt-dice-hdr {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-weight: 900;
+        font-size: 0.95rem;
+        color: #5eead4;
+        background: rgba(15, 23, 42, 0.7);
+        border-radius: 6px;
+        padding: 3px 0;
+      }
+      .jma2-pt-dice-cell {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        height: 30px;
+        border-radius: 7px;
+        background: rgba(30, 41, 59, 0.85);
+        border: 1px solid rgba(148, 163, 184, 0.24);
+        font-size: 0.74rem;
+        font-weight: 800;
+        color: #cbd5e1;
+        transition: all 0.25s ease;
+        cursor: pointer;
+      }
+      .jma2-pt-dice-cell:hover {
+        border-color: #2dd4bf;
+        background: rgba(20, 184, 166, 0.22);
+      }
+      .jma2-pt-dice-cell.is-marked {
+        background: rgba(56, 189, 248, 0.3);
+        border-color: #38bdf8;
+        color: #fff;
+      }
+      .jma2-pt-dice-cell.is-gold {
+        background: linear-gradient(135deg, #f59e0b, #fde047);
+        border-color: #fef9c3;
+        color: #451a03;
+        font-weight: 900;
+        box-shadow: 0 0 12px rgba(251, 191, 36, 0.78);
+        transform: scale(1.06);
+      }
+      .jma2-pt-single-dice-row {
+        display: flex;
+        justify-content: center;
+        gap: 10px;
+        flex-wrap: wrap;
+        margin: 18px 0;
+      }
+      .jma2-pt-die-card {
+        width: 56px;
+        height: 56px;
+        border-radius: 12px;
+        background: #f8fafc;
+        color: #0f172a;
+        border: 3px solid #94a3b8;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        font-weight: 900;
+        box-shadow: 0 4px 10px rgba(0, 0, 0, 0.35);
+        transition: transform 0.25s ease, box-shadow 0.25s ease;
+      }
+      .jma2-pt-die-card.is-gold {
+        background: linear-gradient(135deg, #fef08a, #f59e0b);
+        border-color: #fffbeb;
+        transform: scale(1.12) translateY(-4px);
+        box-shadow: 0 0 18px rgba(251, 191, 36, 0.85);
+      }
+      .jma2-pt-matrix-banner {
+        margin-top: 8px;
+        text-align: center;
+        font-size: 0.85rem;
+        font-weight: 800;
+        color: #fde68a;
+        min-height: 22px;
+      }
+
+      /* Treasure Chest Animation */
+      .jma2-pt-chest-svg {
+        width: 100%;
+        max-width: 185px;
+        height: auto;
+        display: block;
+      }
+      .jma2-pt-chest-lid {
+        transition: transform 0.45s cubic-bezier(0.2, 1.3, 0.4, 1);
+        transform-origin: 90px 88px;
+      }
+      .jma2-pt-chest-card.is-open .jma2-pt-chest-lid {
+        transform: translateY(-20px) rotate(-18deg);
+      }
+      .jma2-pt-chest-card.is-shake {
+        animation: jma2PtShake 0.42s ease;
+      }
+      @keyframes jma2PtShake {
+        0%, 100% { transform: translateX(0); }
+        25% { transform: translateX(-6px); }
+        55% { transform: translateX(6px); }
+        80% { transform: translateX(-3px); }
+      }
+      .jma2-pt-coins-burst {
+        opacity: 0;
+        transition: opacity 0.25s ease;
+      }
+      .jma2-pt-chest-card.is-open .jma2-pt-coins-burst {
+        opacity: 1;
+        animation: jma2PtCoinsPop 0.7s ease-out forwards;
+      }
+      @keyframes jma2PtCoinsPop {
+        0% { transform: translateY(16px) scale(0.5); opacity: 0; }
+        55% { transform: translateY(-10px) scale(1.12); opacity: 1; }
+        100% { transform: translateY(-4px) scale(1); opacity: 1; }
+      }
+      .jma2-pt-chest-status {
+        margin-top: 6px;
+        font-size: 0.84rem;
+        font-weight: 900;
+        color: #fde68a;
+        text-align: center;
+      }
+
+      /* Sampling Ratio Guide */
+      .jma2-pt-ratio-guide {
+        margin-top: 6px;
+        background: rgba(15, 23, 42, 0.82);
+        border: 1px dashed rgba(251, 191, 36, 0.55);
+        border-radius: 10px;
+        padding: 7px 10px;
+        text-align: center;
+        font-size: 0.82rem;
+        font-weight: 800;
+        color: #fef08a;
+      }
+
+      /* Prompt & Choices */
+      .jma2-pt-prompt {
+        background: rgba(10, 25, 42, 0.82);
+        border: 1px solid rgba(45, 212, 191, 0.34);
+        border-radius: 14px;
+        padding: 11px 15px;
+        margin-bottom: 11px;
+        text-align: center;
+        font-size: 1.03rem;
+        font-weight: 800;
+        line-height: 1.5;
+      }
+      .jma2-pt-choices {
+        display: grid;
+        grid-template-columns: repeat(2, 1fr);
+        gap: 10px;
+      }
+      .jma2-pt-choice-btn {
+        cursor: pointer;
+        display: flex;
+        align-items: center;
+        gap: 11px;
+        padding: 13px 15px;
+        border-radius: 14px;
+        background: linear-gradient(145deg, rgba(15, 38, 60, 0.96), rgba(30, 58, 95, 0.85));
+        border: 2px solid rgba(45, 212, 191, 0.35);
+        color: #f8fafc;
+        font-size: 1.12rem;
+        font-weight: 900;
+        text-align: left;
+        transition: transform 0.12s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+      }
+      .jma2-pt-choice-btn:hover:not(:disabled) {
+        transform: translateY(-2px);
+        border-color: #fbbf24;
+        box-shadow: 0 6px 18px rgba(251, 191, 36, 0.25);
+      }
+      .jma2-pt-choice-btn:disabled { cursor: default; opacity: 0.9; }
+      .jma2-pt-choice-btn.is-correct {
+        background: linear-gradient(135deg, #059669, #10b981);
+        border-color: #a7f3d0;
+        color: #fff;
+        box-shadow: 0 0 20px rgba(16, 185, 129, 0.55);
+      }
+      .jma2-pt-choice-btn.is-wrong {
+        background: linear-gradient(135deg, #b91c1c, #dc2626);
+        border-color: #fca5a5;
+        color: #fff;
+      }
+      .jma2-pt-keycap {
+        width: 28px;
+        height: 28px;
+        border-radius: 8px;
+        background: rgba(255, 255, 255, 0.14);
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 0.82rem;
+        font-weight: 900;
+        flex-shrink: 0;
+      }
+
+      /* Feedback */
+      .jma2-pt-feedback {
+        display: none;
+        border-radius: 14px;
+        padding: 13px 15px;
+        margin-top: 12px;
+      }
+      .jma2-pt-feedback.visible { display: block; }
+      .jma2-pt-feedback.ok { background: rgba(22, 163, 74, 0.24); border: 2px solid #4ade80; }
+      .jma2-pt-feedback.ng { background: rgba(245, 158, 11, 0.2); border: 2px solid #fbbf24; }
+      .jma2-pt-fb-title { font-weight: 900; font-size: 1.04rem; margin-bottom: 5px; }
+      .jma2-pt-fb-body { font-size: 0.88rem; line-height: 1.55; color: #e2e8f0; margin-bottom: 10px; }
+      .jma2-pt-next-btn {
+        width: 100%;
+        border: none;
+        border-radius: 11px;
+        padding: 10px 16px;
+        font-weight: 900;
+        font-size: 0.98rem;
+        background: linear-gradient(135deg, #14b8a6, #f59e0b);
+        color: #fff;
+        cursor: pointer;
+      }
+
+      @media (max-width: 740px) {
+        .jma2-pt-stage-grid { grid-template-columns: 1fr; }
+        .jma2-pt-choices { grid-template-columns: 1fr; }
+      }
+    `;
+    document.head.appendChild(style);
+  }
+
+  function escapeHtml(str) {
+    return String(str == null ? '' : str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function fallbackRenderMath(str) {
+    const raw = String(str == null ? '' : str);
+    return escapeHtml(raw).replace(/\$([^$]+)\$/g, (_, inner) => {
+      const html = inner
+        .replace(/\\frac\{([^}]+)\}\{([^}]+)\}/g, '<span style="display:inline-flex;flex-direction:column;align-items:center;vertical-align:middle;font-size:0.86em;line-height:1.1;margin:0 2px;"><span style="border-bottom:1.5px solid currentColor;padding:0 3px;">$1</span><span style="padding:0 3px;">$2</span></span>')
+        .replace(/\\times/g, '×')
+        .replace(/\\div/g, '÷')
+        .replace(/\\pi/g, 'π')
+        .replace(/\^(\d+)/g, '<sup>$1</sup>');
+      return '<span class="mg-math-inline">' + html + '</span>';
+    });
+  }
+
+  const DIE_FACES = ['', '⚀', '⚁', '⚂', '⚃', '⚄', '⚅'];
+
+  function buildFallbackProblems() {
+    return [
+      {
+        id: 'pt_fb_1',
+        topic: '2個のさいころの確率',
+        submode: 'dice',
+        prompt: '大小2個のさいころを同時に投げるとき、出た目の和が $7$ になる確率は？',
+        visual_params: {
+          num_dice: 2,
+          condition_desc: '出た目の和が 7',
+          favorable: 6,
+          total: 36,
+          highlight_cells: [[1, 6], [2, 5], [3, 4], [4, 3], [5, 2], [6, 1]]
+        },
+        choices: ['$\\frac{1}{6}$', '$\\frac{1}{9}$', '$\\frac{5}{36}$', '$\\frac{7}{36}$'],
+        answer_index: 0,
+        expected: '$\\frac{1}{6}$',
+        hint: '36マス表で、足して 7 になるペア (1,6), (2,5)... を数えてみよう！',
+        explanation: '和が 7 になるのは (1,6),(2,5),(3,4),(4,3),(5,2),(6,1) の6通り！ 6/36 = 1/6 だよ！'
+      },
+      {
+        id: 'pt_fb_2',
+        topic: '袋から玉を取り出す確率',
+        submode: 'marble',
+        prompt: '赤玉3個・青玉4個・黄玉3個が入った袋から1個取り出すとき、赤玉が出る確率は？',
+        visual_params: { red: 3, blue: 4, yellow: 3, target_color: 'red', draw_count: 1 },
+        choices: ['$\\frac{3}{10}$', '$\\frac{2}{5}$', '$\\frac{1}{3}$', '$\\frac{3}{7}$'],
+        answer_index: 0,
+        expected: '$\\frac{3}{10}$',
+        hint: '全部で玉は何個あるかな？（赤＋青＋黄）',
+        explanation: '全部で 3+4+3 = 10個。そのうち赤玉は3個なので 3/10 だよ！'
+      },
+      {
+        id: 'pt_fb_3',
+        topic: 'コイン投げと樹形図',
+        submode: 'coin',
+        prompt: '2枚の硬貨を同時に投げるとき、1枚が表・1枚が裏になる確率は？',
+        visual_params: { flips: 2, target_desc: '表1枚・裏1枚', favorable: 2, total: 4 },
+        choices: ['$\\frac{1}{4}$', '$\\frac{1}{2}$', '$\\frac{3}{4}$', '$\\frac{1}{3}$'],
+        answer_index: 1,
+        expected: '$\\frac{1}{2}$',
+        hint: '樹形図で「表表・表裏・裏表・裏裏」の4通りをチェックしよう！',
+        explanation: '4通りのうち「表裏」「裏表」の2通りなので 2/4 = 1/2 だよ！'
+      },
+      {
+        id: 'pt_fb_4',
+        topic: '標本調査（池の魚を推定）',
+        submode: 'sampling',
+        prompt: '池の魚 $60$ 匹に印をつけて放した後、$40$ 匹すくったら印つきが $8$ 匹いた。池全体の魚は約何匹？',
+        visual_params: { tagged_total: 60, caught: 40, tagged_in_caught: 8, estimated_pop: 300 },
+        choices: ['$240$匹', '$300$匹', '$360$匹', '$480$匹'],
+        answer_index: 1,
+        expected: '$300$匹',
+        hint: '比の式「全体 x : 印60 = すくった40 : 印8」を立てよう！',
+        explanation: 'x : 60 = 40 : 8 より 8x = 2400 → x = 300匹 と推定できるよ！'
+      }
+    ];
+  }
+
+  function normalizeProblem(raw, idx) {
+    const p = raw || {};
+    const submode = ['dice', 'marble', 'coin', 'sampling'].includes(p.submode) ? p.submode : 'dice';
+    const vp = p.visual_params && typeof p.visual_params === 'object' ? p.visual_params : {};
+    const choices = Array.isArray(p.choices) && p.choices.length > 0 ? p.choices.map(String) : ['1/2', '1/3', '1/4', '1/6'];
+    const expected = p.expected != null ? String(p.expected) : choices[0];
+    let ansIdx = Number.isInteger(p.answer_index) && p.answer_index >= 0 && p.answer_index < choices.length
+      ? p.answer_index
+      : choices.findIndex((c) => c.replace(/\s+/g, '') === expected.replace(/\s+/g, ''));
+    if (ansIdx < 0) ansIdx = 0;
+    return {
+      id: p.id || `pt_${idx}_${Date.now()}`,
+      topic: p.topic || '確率＆標本ラボ',
+      submode,
+      visual_params: vp,
+      prompt: p.prompt || '確率または推定数を求めよう！',
+      choices,
+      answer_index: ansIdx,
+      expected,
+      hint: p.hint || 'すべての場合の数（分母）と、条件に合う場合の数（分子）を整理しよう！',
+      explanation: p.explanation || `正解は ${expected} だよ！`
+    };
+  }
+
+  function renderChestSVG() {
+    return `
+      <svg class="jma2-pt-chest-svg" viewBox="0 0 180 150" aria-label="海賊の宝箱">
+        <defs>
+          <linearGradient id="ptWood" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#b45309"/>
+            <stop offset="100%" stop-color="#78350f"/>
+          </linearGradient>
+          <linearGradient id="ptGold" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stop-color="#fef08a"/>
+            <stop offset="100%" stop-color="#d97706"/>
+          </linearGradient>
+        </defs>
+        <!-- Bursting Gold Coins (revealed on open!) -->
+        <g class="jma2-pt-coins-burst">
+          <circle cx="56" cy="54" r="9" fill="url(#ptGold)" stroke="#fffbeb" stroke-width="1.5"/>
+          <circle cx="90" cy="40" r="11" fill="url(#ptGold)" stroke="#fffbeb" stroke-width="1.5"/>
+          <circle cx="124" cy="54" r="9" fill="url(#ptGold)" stroke="#fffbeb" stroke-width="1.5"/>
+          <circle cx="72" cy="68" r="8" fill="#fbbf24" stroke="#fef9c3" stroke-width="1.2"/>
+          <circle cx="108" cy="68" r="8" fill="#fbbf24" stroke="#fef9c3" stroke-width="1.2"/>
+          <text x="90" y="25" text-anchor="middle" fill="#fef08a" font-size="14" font-weight="900">✨ TREASURE! ✨</text>
+          <text x="40" y="38" fill="#fde047" font-size="13">★</text>
+          <text x="136" y="36" fill="#5eead4" font-size="13">★</text>
+        </g>
+        <!-- Chest Base -->
+        <rect x="26" y="84" width="128" height="52" rx="8" fill="url(#ptWood)" stroke="#fbbf24" stroke-width="3.2"/>
+        <rect x="44" y="84" width="12" height="52" fill="#f59e0b" opacity="0.85"/>
+        <rect x="124" y="84" width="12" height="52" fill="#f59e0b" opacity="0.85"/>
+        <!-- Chest Lid -->
+        <g class="jma2-pt-chest-lid">
+          <path d="M 24 86 Q 24 52 90 52 Q 156 52 156 86 Z" fill="url(#ptWood)" stroke="#fbbf24" stroke-width="3.2"/>
+          <path d="M 44 86 L 44 59 M 136 86 L 136 59" stroke="#f59e0b" stroke-width="10"/>
+          <rect x="78" y="74" width="24" height="22" rx="5" fill="url(#ptGold)" stroke="#78350f" stroke-width="2"/>
+          <circle cx="90" cy="84" r="3.5" fill="#451a03"/>
+        </g>
+      </svg>
+    `;
+  }
+
+  function renderDiceVisual(vp, revealed) {
+    const numDice = Number(vp.num_dice) === 1 ? 1 : 2;
+    const desc = vp.condition_desc || (numDice === 2 ? '大小2個のさいころ（36通り）' : '1個のさいころ（6通り）');
+    const fav = Number(vp.favorable) || 0;
+    const tot = Number(vp.total) || (numDice === 2 ? 36 : 6);
+    const hlSet = new Set();
+    if (Array.isArray(vp.highlight_cells)) {
+      vp.highlight_cells.forEach((cell) => {
+        if (Array.isArray(cell) && cell.length >= 2) {
+          hlSet.add(`${cell[0]}_${cell[1]}`);
+        } else if (typeof cell === 'number') {
+          hlSet.add(String(cell));
+        }
+      });
+    }
+
+    if (numDice === 1) {
+      let cards = '';
+      for (let d = 1; d <= 6; d++) {
+        const isGold = revealed && (hlSet.size > 0 ? hlSet.has(String(d)) : d <= fav);
+        cards += `
+          <div class="jma2-pt-die-card${isGold ? ' is-gold' : ''}">
+            <span style="font-size:1.8rem;line-height:1;">${DIE_FACES[d]}</span>
+            <span style="font-size:0.72rem;">${d}</span>
+          </div>
+        `;
+      }
+      return `
+        <div class="jma2-pt-card-badge">🎲 1個のさいころラボ（全${tot}通り）</div>
+        <div class="jma2-pt-single-dice-row">${cards}</div>
+        <div class="jma2-pt-matrix-banner">${revealed ? `✨ ${tot}通り中 <strong>${fav}通り</strong> が条件にピッタリ！` : `条件：${escapeHtml(desc)}`}</div>
+      `;
+    }
+
+    // 6x6 matrix
+    let grid = '<div class="jma2-pt-dice-hdr" style="font-size:0.72rem;">A\\B</div>';
+    for (let c = 1; c <= 6; c++) {
+      grid += `<div class="jma2-pt-dice-hdr">${DIE_FACES[c]}</div>`;
+    }
+    for (let r = 1; r <= 6; r++) {
+      grid += `<div class="jma2-pt-dice-hdr">${DIE_FACES[r]}</div>`;
+      for (let c = 1; c <= 6; c++) {
+        const isGold = revealed && hlSet.has(`${r}_${c}`);
+        grid += `<div class="jma2-pt-dice-cell${isGold ? ' is-gold' : ''}" data-rc="${r}_${c}" title="(${r}, ${c})">${r},${c}</div>`;
+      }
+    }
+
+    return `
+      <div class="jma2-pt-card-badge">🎲 2個のさいころ 36マス表（クリックでメモマーク可！）</div>
+      <div class="jma2-pt-dice-grid">${grid}</div>
+      <div class="jma2-pt-matrix-banner">
+        ${revealed
+          ? `✨ 36通り中 <strong>${fav}通り</strong> が金色に光ったよ！（条件：${escapeHtml(desc)}）`
+          : `🔍 条件「${escapeHtml(desc)}」に合うマスをクリックして数えてもOK！`}
+      </div>
+    `;
+  }
+
+  function renderMarbleVisual(vp) {
+    const red = Math.max(0, Number(vp.red) || 0);
+    const blue = Math.max(0, Number(vp.blue) || 0);
+    const yellow = Math.max(0, Number(vp.yellow) || 0);
+    const target = String(vp.target_color || 'red');
+    const drawCount = Number(vp.draw_count) || 1;
+    const total = red + blue + yellow;
+
+    const balls = [];
+    for (let i = 0; i < red; i++) balls.push({ color: '#ef4444', hi: '#fca5a5', kind: 'red' });
+    for (let i = 0; i < blue; i++) balls.push({ color: '#3b82f6', hi: '#93c5fd', kind: 'blue' });
+    for (let i = 0; i < yellow; i++) balls.push({ color: '#eab308', hi: '#fef08a', kind: 'yellow' });
+
+    // Arrange marbles neatly inside the transparent pouch
+    const cols = Math.min(5, Math.max(3, Math.ceil(Math.sqrt(balls.length * 1.4))));
+    const radius = balls.length > 10 ? 13 : 16;
+    const gap = radius * 2 + 5;
+    let ballsSvg = '';
+    balls.forEach((b, idx) => {
+      const row = Math.floor(idx / cols);
+      const col = idx % cols;
+      const inRow = Math.min(cols, balls.length - row * cols);
+      const cx = 190 - ((inRow - 1) * gap) / 2 + col * gap;
+      const cy = 152 - row * (radius * 1.85);
+      const glow = b.kind === target ? ' stroke="#fef08a" stroke-width="2.2"' : ' stroke="rgba(255,255,255,0.45)" stroke-width="1.2"';
+      ballsSvg += `
+        <circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${radius}" fill="${b.color}"${glow}/>
+        <circle cx="${(cx - radius * 0.32).toFixed(1)}" cy="${(cy - radius * 0.32).toFixed(1)}" r="${(radius * 0.28).toFixed(1)}" fill="${b.hi}" opacity="0.9"/>
+      `;
+    });
+
+    const targetLabel = target === 'red' ? '🔴 赤玉' : target === 'blue' ? '🔵 青玉' : '🟡 黄玉';
+
+    return `
+      <div class="jma2-pt-card-badge">🔮 透明な袋ラボ（合計 ${total}個 ／ ${drawCount}個取り出す）</div>
+      <svg viewBox="0 0 380 195" style="width:100%;max-height:190px;display:block;" aria-label="玉の入った袋">
+        <rect x="0" y="0" width="380" height="195" rx="12" fill="#071525"/>
+        <!-- Pouch neck & ribbon -->
+        <path d="M 148 16 L 166 42 L 214 42 L 232 16 Z" fill="rgba(148,163,184,0.22)" stroke="#94a3b8" stroke-width="2"/>
+        <rect x="158" y="38" width="64" height="8" rx="4" fill="#fbbf24"/>
+        <!-- Transparent glass pouch body -->
+        <path d="M 164 46 C 102 60, 86 125, 102 162 C 114 184, 266 184, 278 162 C 294 125, 278 60, 216 46 Z" fill="rgba(56,189,248,0.12)" stroke="#7dd3fc" stroke-width="2.6"/>
+        ${ballsSvg}
+        <!-- Glass reflection -->
+        <path d="M 118 82 Q 108 118 118 148" fill="none" stroke="rgba(255,255,255,0.3)" stroke-width="4" stroke-linecap="round"/>
+        <!-- Count Pills -->
+        <text x="16" y="32" fill="#fca5a5" font-size="13" font-weight="900">🔴 赤: ${red}個</text>
+        <text x="16" y="54" fill="#93c5fd" font-size="13" font-weight="900">🔵 青: ${blue}個</text>
+        <text x="16" y="76" fill="#fef08a" font-size="13" font-weight="900">🟡 黄: ${yellow}個</text>
+        <text x="364" y="32" text-anchor="end" fill="#5eead4" font-size="12.5" font-weight="900">ねらい: ${targetLabel}</text>
+      </svg>
+    `;
+  }
+
+  function renderCoinVisual(vp, revealed) {
+    const flips = Number(vp.flips) === 3 ? 3 : 2;
+    const fav = Number(vp.favorable) || 0;
+    const tot = Number(vp.total) || Math.pow(2, flips);
+    const desc = vp.target_desc || `${flips}枚のコイン`;
+
+    function coinNode(cx, cy, isHead, r) {
+      return `
+        <circle cx="${cx}" cy="${cy}" r="${r}" fill="${isHead ? '#f59e0b' : '#64748b'}" stroke="${isHead ? '#fef08a' : '#e2e8f0'}" stroke-width="2"/>
+        <text x="${cx}" y="${cy + 4}" text-anchor="middle" fill="#fff" font-size="${r - 2}" font-weight="900">${isHead ? '表' : '裏'}</text>
+      `;
+    }
+
+    let treeSvg = '';
+    if (flips === 2) {
+      const r1 = [{ y: 56, h: true }, { y: 138, h: false }];
+      const r2 = [
+        { p: 0, y: 34, h: true, tag: '表・表' },
+        { p: 0, y: 78, h: false, tag: '表・裏' },
+        { p: 1, y: 116, h: true, tag: '裏・表' },
+        { p: 1, y: 160, h: false, tag: '裏・裏' }
+      ];
+      treeSvg += `<line x1="48" y1="97" x2="132" y2="56" stroke="#94a3b8" stroke-width="2.2"/>`;
+      treeSvg += `<line x1="48" y1="97" x2="132" y2="138" stroke="#94a3b8" stroke-width="2.2"/>`;
+      r2.forEach((n) => {
+        const py = r1[n.p].y;
+        treeSvg += `<line x1="132" y1="${py}" x2="236" y2="${n.y}" stroke="#5eead4" stroke-width="2.2"/>`;
+        treeSvg += coinNode(236, n.y, n.h, 14);
+        treeSvg += `<text x="266" y="${n.y + 5}" fill="#fde68a" font-size="13" font-weight="900">${n.tag}</text>`;
+      });
+      r1.forEach((n) => { treeSvg += coinNode(132, n.y, n.h, 15); });
+      treeSvg += `<circle cx="48" cy="97" r="14" fill="#0ea5e9" stroke="#fff" stroke-width="2"/><text x="48" y="101" text-anchor="middle" fill="#fff" font-size="10" font-weight="900">開始</text>`;
+    } else {
+      // 3 flips = 8 leaves
+      const ys3 = [22, 46, 70, 94, 118, 142, 166, 190];
+      const ys2 = [34, 82, 130, 178];
+      const ys1 = [58, 154];
+      const labels = ['表表表', '表表裏', '表裏表', '表裏裏', '裏表表', '裏表裏', '裏裏表', '裏裏裏'];
+      treeSvg += `<line x1="36" y1="106" x2="100" y2="${ys1[0]}" stroke="#94a3b8" stroke-width="2"/>`;
+      treeSvg += `<line x1="36" y1="106" x2="100" y2="${ys1[1]}" stroke="#94a3b8" stroke-width="2"/>`;
+      ys2.forEach((y, i) => {
+        treeSvg += `<line x1="100" y1="${ys1[Math.floor(i / 2)]}" x2="178" y2="${y}" stroke="#64748b" stroke-width="2"/>`;
+      });
+      ys3.forEach((y, i) => {
+        treeSvg += `<line x1="178" y1="${ys2[Math.floor(i / 2)]}" x2="256" y2="${y}" stroke="#5eead4" stroke-width="1.8"/>`;
+        treeSvg += coinNode(256, y, i % 2 === 0, 10);
+        treeSvg += `<text x="278" y="${y + 4}" fill="#fde68a" font-size="11.5" font-weight="900">${labels[i]}</text>`;
+      });
+      ys2.forEach((y, i) => { treeSvg += coinNode(178, y, i % 2 === 0, 11); });
+      ys1.forEach((y, i) => { treeSvg += coinNode(100, y, i === 0, 12); });
+      treeSvg += `<circle cx="36" cy="106" r="12" fill="#0ea5e9" stroke="#fff" stroke-width="1.8"/><text x="36" y="110" text-anchor="middle" fill="#fff" font-size="9" font-weight="900">開始</text>`;
+    }
+
+    return `
+      <div class="jma2-pt-card-badge">🪙 コイン樹形図ラボ（${flips}枚・全${tot}通り）</div>
+      <svg viewBox="0 0 360 206" style="width:100%;max-height:200px;display:block;" aria-label="コインの樹形図">
+        <rect x="0" y="0" width="360" height="206" rx="12" fill="#071525"/>
+        ${treeSvg}
+      </svg>
+      <div class="jma2-pt-matrix-banner">
+        ${revealed ? `✨ 全 ${tot} 通り中 <strong>${fav} 通り</strong> が条件「${escapeHtml(desc)}」だよ！` : `🔍 樹形図で「${escapeHtml(desc)}」になる枝を数えよう！`}
+      </div>
+    `;
+  }
+
+  function renderSamplingVisual(vp, revealed) {
+    const taggedTotal = Number(vp.tagged_total) || 60;
+    const caught = Number(vp.caught) || 40;
+    const taggedInCaught = Number(vp.tagged_in_caught) || 8;
+    const est = Number(vp.estimated_pop) || Math.round((taggedTotal * caught) / Math.max(1, taggedInCaught));
+
+    function drawFish(x, y, tagged, flip) {
+      const fill = tagged ? '#fbbf24' : '#38bdf8';
+      const tail = tagged ? '#f59e0b' : '#0284c7';
+      const scale = flip ? 'scale(-1,1)' : 'scale(1,1)';
+      return `
+        <g transform="translate(${x},${y}) ${scale}">
+          <polygon points="-14,0 -22,-7 -22,7" fill="${tail}"/>
+          <ellipse cx="0" cy="0" rx="14" ry="7.5" fill="${fill}" stroke="#fff" stroke-width="1"/>
+          <circle cx="7" cy="-2" r="1.8" fill="#0f172a"/>
+          ${tagged ? '<rect x="-6" y="-12" width="12" height="6" rx="2" fill="#ef4444" stroke="#fef08a" stroke-width="1"/>' : ''}
+        </g>
+      `;
+    }
+
+    return `
+      <div class="jma2-pt-card-badge">🐟 標本調査（池の魚・捕獲再捕獲法）</div>
+      <svg viewBox="0 0 400 175" style="width:100%;max-height:172px;display:block;" aria-label="池の魚の標本調査">
+        <defs>
+          <linearGradient id="ptPond" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#0369a1"/>
+            <stop offset="100%" stop-color="#082f49"/>
+          </linearGradient>
+        </defs>
+        <rect x="0" y="0" width="400" height="175" rx="12" fill="#071525"/>
+        <!-- Pond ellipse -->
+        <ellipse cx="148" cy="96" rx="128" ry="62" fill="url(#ptPond)" stroke="#38bdf8" stroke-width="2.5"/>
+        <path d="M 65 82 Q 95 76 125 82 M 155 128 Q 188 122 220 128" fill="none" stroke="#7dd3fc" stroke-width="1.5" opacity="0.45"/>
+        <!-- Swimming fish in pond -->
+        ${drawFish(86, 74, false, false)}
+        ${drawFish(142, 62, true, true)}
+        ${drawFish(205, 80, false, false)}
+        ${drawFish(96, 118, true, false)}
+        ${drawFish(166, 112, false, true)}
+        ${drawFish(132, 138, false, false)}
+        <text x="148" y="24" text-anchor="middle" fill="#bae6fd" font-size="12" font-weight="900">池全体: ${revealed ? est + ' 匹!' : 'x 匹（印つき ' + taggedTotal + '匹）'}</text>
+
+        <!-- Scooping Net on right -->
+        <line x1="364" y1="18" x2="334" y2="52" stroke="#d97706" stroke-width="4.5" stroke-linecap="round"/>
+        <circle cx="326" cy="96" r="48" fill="rgba(251,191,36,0.12)" stroke="#fbbf24" stroke-width="3" stroke-dasharray="5 3"/>
+        ${drawFish(314, 82, true, false)}
+        ${drawFish(342, 96, false, true)}
+        ${drawFish(318, 114, false, false)}
+        <text x="326" y="160" text-anchor="middle" fill="#fde68a" font-size="11.5" font-weight="900">網: ${caught}匹（印 ${taggedInCaught}匹）</text>
+      </svg>
+      <div class="jma2-pt-ratio-guide">
+        📐 比の式： 池全体 (x) ： 印つき (${taggedTotal}) ＝ すくった (${caught}) ： 網の印 (${taggedInCaught})
+      </div>
+    `;
+  }
+
+  window.MathGameProbTreasure = {
+    mount(container, config, callbacks) {
+      injectStyles();
+      const cfg = config || {};
+      const cbs = callbacks || {};
+      const gameId = cfg.gameId || 'prob_treasure';
+      const level = Number.isFinite(Number(cfg.level)) ? Number(cfg.level) : 1;
+      const mode = cfg.mode === 'endless' ? 'endless' : 'challenge';
+      const avatar = cfg.avatar || { id: 'default', name: 'トレジャー船長', icon: '🏴‍☠️', color: '#0d9488' };
+
+      const renderMath = (str) => {
+        if (typeof cfg.renderMath === 'function') {
+          try { return cfg.renderMath(String(str == null ? '' : str)); } catch (_) {}
+        }
+        return fallbackRenderMath(str);
+      };
+
+      const playSfx = (name) => {
+        try {
+          if (cfg.sfx && typeof cfg.sfx.play === 'function') cfg.sfx.play(name);
+        } catch (_) {}
+      };
+
+      const rawProblems = Array.isArray(cfg.problems) && cfg.problems.length > 0
+        ? cfg.problems
+        : buildFallbackProblems();
+      const queue = rawProblems.map((p, i) => normalizeProblem(p, i));
+      const initialTotal = queue.length;
+
+      let destroyed = false;
+      const timers = new Set();
+
+      // State
+      let idx = 0;
+      let score = 0;
+      let combo = 0;
+      let maxCombo = 0;
+      let correctCount = 0;
+      let totalCount = 0;
+      let lives = 3;
+      const mistakes = [];
+      let fetchingMore = false;
+      let phase = 'playing';
+      let currentProblem = queue[0];
+
+      container.innerHTML = `
+        <div class="jma2-pt-root" id="jma2-pt-root">
+          <div class="jma2-pt-hud">
+            <div class="jma2-pt-hud-group">
+              <div class="jma2-pt-pill" id="pt-prog-pill"></div>
+              <div class="jma2-pt-prog-bar" id="pt-prog-bar">
+                <div class="jma2-pt-prog-fill" id="pt-prog-fill"></div>
+              </div>
+              <div class="jma2-pt-pill score" id="pt-score-pill">⭐ 0 pts</div>
+              <div class="jma2-pt-pill combo" id="pt-combo-pill">⚡ 0 COMBO</div>
+            </div>
+            <div class="jma2-pt-hud-group">
+              <button type="button" class="jma2-pt-btn-sm hint" id="pt-hint-btn">💡 ヒント</button>
+              <button type="button" class="jma2-pt-btn-sm finish" id="pt-finish-btn" style="display:none;">🏁 記録して終了</button>
+              <button type="button" class="jma2-pt-btn-sm exit" id="pt-exit-btn">🚪 終了</button>
+            </div>
+          </div>
+
+          <div class="jma2-pt-buddy">
+            <div class="jma2-pt-avatar" id="pt-avatar" style="background:${escapeHtml(avatar.color || '#0d9488')}">${escapeHtml(avatar.icon || '🏴‍☠️')}</div>
+            <div class="jma2-pt-bubble">
+              <div class="jma2-pt-bubble-top">
+                <strong>${escapeHtml(avatar.name || 'トレジャー船長')}</strong>
+                <span class="jma2-pt-topic" id="pt-topic">確率＆標本ラボ</span>
+              </div>
+              <div id="pt-speech">確率や標本調査を解き明かして、海賊の宝箱を開けよう！</div>
+            </div>
+          </div>
+
+          <div class="jma2-pt-hint-box" id="pt-hint-box"></div>
+
+          <div class="jma2-pt-stage-grid">
+            <div class="jma2-pt-lab-card" id="pt-lab-card"></div>
+            <div class="jma2-pt-chest-card" id="pt-chest-card">
+              ${renderChestSVG()}
+              <div class="jma2-pt-chest-status" id="pt-chest-status">🔒 正解で宝箱オープン！</div>
+            </div>
+          </div>
+
+          <div class="jma2-pt-prompt" id="pt-prompt"></div>
+          <div class="jma2-pt-choices" id="pt-choices"></div>
+
+          <div class="jma2-pt-feedback" id="pt-feedback">
+            <div class="jma2-pt-fb-title" id="pt-fb-title"></div>
+            <div class="jma2-pt-fb-body" id="pt-fb-body"></div>
+            <button type="button" class="jma2-pt-next-btn" id="pt-next-btn">▶ 次の宝箱へ (Enter)</button>
+          </div>
+        </div>
+      `;
+
+      const rootEl = container.querySelector('#jma2-pt-root');
+      const progPill = container.querySelector('#pt-prog-pill');
+      const progBar = container.querySelector('#pt-prog-bar');
+      const progFill = container.querySelector('#pt-prog-fill');
+      const scorePill = container.querySelector('#pt-score-pill');
+      const comboPill = container.querySelector('#pt-combo-pill');
+      const hintBtn = container.querySelector('#pt-hint-btn');
+      const finishBtn = container.querySelector('#pt-finish-btn');
+      const exitBtn = container.querySelector('#pt-exit-btn');
+      const avatarEl = container.querySelector('#pt-avatar');
+      const topicEl = container.querySelector('#pt-topic');
+      const speechEl = container.querySelector('#pt-speech');
+      const hintBoxEl = container.querySelector('#pt-hint-box');
+      const labCardEl = container.querySelector('#pt-lab-card');
+      const chestCardEl = container.querySelector('#pt-chest-card');
+      const chestStatusEl = container.querySelector('#pt-chest-status');
+      const promptEl = container.querySelector('#pt-prompt');
+      const choicesEl = container.querySelector('#pt-choices');
+      const feedbackEl = container.querySelector('#pt-feedback');
+      const fbTitleEl = container.querySelector('#pt-fb-title');
+      const fbBodyEl = container.querySelector('#pt-fb-body');
+      const nextBtn = container.querySelector('#pt-next-btn');
+
+      function say(msg, cheer) {
+        speechEl.innerHTML = msg;
+        if (cheer) {
+          avatarEl.classList.remove('cheer');
+          void avatarEl.offsetWidth;
+          avatarEl.classList.add('cheer');
+        }
+      }
+
+      function updateHud() {
+        if (mode === 'challenge') {
+          const shown = Math.min(idx + 1, initialTotal);
+          progPill.textContent = `問題 ${shown} / ${initialTotal}`;
+          progBar.style.display = 'block';
+          progFill.style.width = `${Math.round((totalCount / Math.max(1, initialTotal)) * 100)}%`;
+          finishBtn.style.display = 'none';
+        } else {
+          const hearts = '❤️'.repeat(Math.max(0, lives)) + '🖤'.repeat(Math.max(0, 3 - lives));
+          progPill.textContent = `${hearts}  クリア ${correctCount}問`;
+          progBar.style.display = 'none';
+          finishBtn.style.display = totalCount > 0 ? 'inline-block' : 'none';
+        }
+        scorePill.textContent = `⭐ ${score} pts`;
+        if (combo >= 3) {
+          comboPill.textContent = `🔥 FEVER ×2 (${combo}連続!)`;
+          comboPill.classList.add('fever');
+          rootEl.classList.add('fever-mode');
+        } else {
+          comboPill.textContent = `⚡ ${combo} COMBO`;
+          comboPill.classList.remove('fever');
+          rootEl.classList.remove('fever-mode');
+        }
+      }
+
+      function renderLabVisual(revealed) {
+        const p = currentProblem;
+        if (p.submode === 'dice') {
+          labCardEl.innerHTML = renderDiceVisual(p.visual_params, revealed);
+          if (!revealed) {
+            labCardEl.querySelectorAll('.jma2-pt-dice-cell').forEach((cell) => {
+              cell.addEventListener('click', () => {
+                if (phase !== 'playing') return;
+                cell.classList.toggle('is-marked');
+                playSfx('click');
+              });
+            });
+          }
+        } else if (p.submode === 'marble') {
+          labCardEl.innerHTML = renderMarbleVisual(p.visual_params);
+        } else if (p.submode === 'coin') {
+          labCardEl.innerHTML = renderCoinVisual(p.visual_params, revealed);
+        } else {
+          labCardEl.innerHTML = renderSamplingVisual(p.visual_params, revealed);
+        }
+      }
+
+      function maybeFetchMore() {
+        if (mode !== 'endless' || fetchingMore || destroyed) return;
+        if (queue.length - idx > 3) return;
+        if (typeof cfg.fetchMoreProblems === 'function') {
+          fetchingMore = true;
+          Promise.resolve(cfg.fetchMoreProblems())
+            .then((more) => {
+              if (destroyed) return;
+              const list = Array.isArray(more) ? more : (more && Array.isArray(more.problems) ? more.problems : []);
+              if (list.length > 0) {
+                list.forEach((p, i) => queue.push(normalizeProblem(p, queue.length + i)));
+              }
+            })
+            .catch(() => {})
+            .finally(() => { fetchingMore = false; });
+        }
+      }
+
+      function finishGame() {
+        if (phase === 'ended' || destroyed) return;
+        phase = 'ended';
+        playSfx('clear');
+        const summary = {
+          game_id: gameId,
+          level,
+          mode,
+          score,
+          max_combo: maxCombo,
+          correct_count: correctCount,
+          total_count: totalCount,
+          mistakes: mistakes.slice()
+        };
+        if (typeof cbs.onFinish === 'function') cbs.onFinish(summary);
+      }
+
+      function submitChoice(choiceIdx) {
+        if (phase !== 'playing' || destroyed) return;
+        const p = currentProblem;
+        if (choiceIdx < 0 || choiceIdx >= p.choices.length) return;
+
+        phase = 'feedback';
+        const isCorrect = choiceIdx === p.answer_index;
+        const btns = choicesEl.querySelectorAll('.jma2-pt-choice-btn');
+        btns.forEach((b, i) => {
+          b.disabled = true;
+          if (i === p.answer_index) b.classList.add('is-correct');
+          else if (i === choiceIdx && !isCorrect) b.classList.add('is-wrong');
+        });
+
+        // Reveal highlighted cells / count in lab!
+        renderLabVisual(true);
+
+        totalCount += 1;
+        if (isCorrect) {
+          correctCount += 1;
+          combo += 1;
+          if (combo > maxCombo) maxCombo = combo;
+          const mult = combo >= 3 ? 2 : 1;
+          const gained = (100 + Math.min(80, (combo - 1) * 20)) * mult;
+          score += gained;
+
+          chestCardEl.classList.add('is-open');
+          chestStatusEl.textContent = `🪙 お宝ゲット!! (+${gained} pts)`;
+
+          if (combo === 3) {
+            playSfx('fever');
+            say('🔥 <strong>FEVER ×2 突入!!</strong> 金貨がザクザクあふれ出たぞ！！', true);
+          } else if (combo > 3) {
+            playSfx('combo');
+            say(`${combo}連続でお宝ゲット！伝説の確率ハンターだね！✨`, true);
+          } else {
+            playSfx('correct');
+            say(`パカッ！海賊の宝箱が開いたよ！（+${gained} pts）`, true);
+          }
+
+          feedbackEl.className = 'jma2-pt-feedback visible ok';
+          fbTitleEl.textContent = `🏴‍☠️ 宝箱オープン！大正解！（+${gained} pts${mult === 2 ? ' 🔥FEVER×2' : ''}）`;
+          fbBodyEl.innerHTML = renderMath(p.explanation);
+        } else {
+          combo = 0;
+          if (mode === 'endless') lives = Math.max(0, lives - 1);
+          mistakes.push({
+            id: p.id,
+            prompt: p.prompt,
+            expected: p.expected,
+            user_answer: String(p.choices[choiceIdx] || ''),
+            hint: p.hint,
+            explanation: p.explanation,
+            topic: p.topic
+          });
+          playSfx('wrong');
+          chestCardEl.classList.remove('is-shake');
+          void chestCardEl.offsetWidth;
+          chestCardEl.classList.add('is-shake');
+          chestStatusEl.textContent = '🔒 カギが合わなかった…！';
+          say('おしい！光ったマスや図を見ながら解説をチェックしよう！次は宝箱を開けられるよ！', false);
+
+          feedbackEl.className = 'jma2-pt-feedback visible ng';
+          fbTitleEl.innerHTML = `💡 おしい！正解は ${renderMath(p.expected)} だよ！`;
+          fbBodyEl.innerHTML = renderMath(p.explanation);
+        }
+
+        const willEnd = (mode === 'endless' && lives <= 0) ||
+          (mode === 'challenge' && idx + 1 >= initialTotal);
+        nextBtn.textContent = willEnd ? '🏆 結果を見る (Enter)' : '▶ 次の宝箱へ (Enter)';
+        updateHud();
+      }
+
+      function advanceNext() {
+        if (phase !== 'feedback' || destroyed) return;
+        playSfx('click');
+        if (mode === 'endless' && lives <= 0) {
+          finishGame();
+          return;
+        }
+        if (mode === 'challenge' && idx + 1 >= initialTotal) {
+          finishGame();
+          return;
+        }
+        idx += 1;
+        maybeFetchMore();
+        loadProblem();
+      }
+
+      function loadProblem() {
+        if (destroyed) return;
+        if (idx >= queue.length) {
+          if (mode === 'endless') {
+            buildFallbackProblems().forEach((p, i) => queue.push(normalizeProblem(p, queue.length + i)));
+          } else {
+            finishGame();
+            return;
+          }
+        }
+        currentProblem = queue[idx];
+        phase = 'playing';
+
+        chestCardEl.classList.remove('is-open', 'is-shake');
+        chestStatusEl.textContent = '🔒 正解で宝箱オープン！';
+        topicEl.textContent = currentProblem.topic;
+        promptEl.innerHTML = renderMath(currentProblem.prompt);
+        hintBoxEl.classList.remove('visible');
+        hintBoxEl.innerHTML = `💡 <strong>ヒント：</strong>${renderMath(currentProblem.hint)}`;
+        feedbackEl.className = 'jma2-pt-feedback';
+
+        renderLabVisual(false);
+
+        choicesEl.innerHTML = currentProblem.choices.map((ch, i) => `
+          <button type="button" class="jma2-pt-choice-btn" data-idx="${i}">
+            <span class="jma2-pt-keycap">${i + 1}</span>
+            <span>${renderMath(ch)}</span>
+          </button>
+        `).join('');
+        choicesEl.querySelectorAll('.jma2-pt-choice-btn').forEach((btn) => {
+          btn.addEventListener('click', () => submitChoice(Number(btn.getAttribute('data-idx'))));
+        });
+
+        const subMsg = currentProblem.submode === 'dice'
+          ? '36マス表を見ながら、条件に合う組み合わせを数えてみよう！[1〜4]キーでも選べるよ！'
+          : currentProblem.submode === 'marble'
+            ? '袋の中の玉の数をしっかり数えて確率を出そう！約分も忘れないでね！'
+            : currentProblem.submode === 'coin'
+              ? '樹形図の枝をたどって、何通り中何通りになるか見てみよう！'
+              : '池の魚と網の中の魚の「印つきの割合」は同じ！比の式を使って推定しよう！';
+        say(subMsg, false);
+        updateHud();
+      }
+
+      nextBtn.addEventListener('click', advanceNext);
+      hintBtn.addEventListener('click', () => {
+        playSfx('click');
+        hintBoxEl.classList.toggle('visible');
+        if (hintBoxEl.classList.contains('visible')) {
+          say('ヒントを開いたよ！図と見比べながら考えよう！', false);
+        }
+      });
+      finishBtn.addEventListener('click', finishGame);
+      exitBtn.addEventListener('click', () => {
+        playSfx('click');
+        destroy();
+        if (typeof cbs.onExit === 'function') cbs.onExit();
+      });
+
+      function onKeyDown(e) {
+        if (destroyed) return;
+        if (e.ctrlKey || e.metaKey || e.altKey) return;
+        const tag = e.target && e.target.tagName;
+        if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+
+        if (phase === 'feedback') {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            advanceNext();
+          }
+          return;
+        }
+        if (phase === 'playing' && ['1', '2', '3', '4'].includes(e.key)) {
+          e.preventDefault();
+          submitChoice(Number(e.key) - 1);
+        }
+      }
+
+      window.addEventListener('keydown', onKeyDown);
+
+      function destroy() {
+        if (destroyed) return;
+        destroyed = true;
+        timers.forEach((id) => clearTimeout(id));
+        timers.clear();
+        window.removeEventListener('keydown', onKeyDown);
+        container.innerHTML = '';
+      }
+
+      loadProblem();
+      return { destroy };
+    }
+  };
+})();
+
+</script>

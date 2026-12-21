@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>中学数学アーケード Vol.2 — 遊んでわかる！6大数学ゲーム</title>
+  <title>中学数学アーケード Vol.2 — 全10大ゲーム・中学数学まるごと完全版</title>
   <?!= include('Styles') ?>
 </head>
 <body>
@@ -13,7 +13,7 @@
         <span class="brand-icon" aria-hidden="true">🎮</span>
         <span class="brand-text">
           <span class="brand-title">中学数学アーケード Vol.2</span>
-          <span class="brand-sub">遊んでわかる！6大数学ゲーム＆キャラ図鑑</span>
+          <span class="brand-sub">全10大ゲーム・中学数学まるごと完全版（全22章対応）</span>
         </span>
       </button>
 
@@ -105,13 +105,17 @@
   <?!= include('MathRender') ?>
   <?!= include('SoundFX') ?>
 
-  <!-- 6 Playable Math Game Modules -->
+  <!-- 10 Playable Math Game Modules -->
   <?!= include('GameElevator') ?>
   <?!= include('GameBalance') ?>
   <?!= include('GameGraphShooter') ?>
   <?!= include('GameAlgebraDrop') ?>
   <?!= include('GameGeometryBridge') ?>
   <?!= include('GameBossRPG') ?>
+  <?!= include('GameDoubleBalance') ?>
+  <?!= include('GameProbTreasure') ?>
+  <?!= include('GameDataDetective') ?>
+  <?!= include('GameSolidFactory') ?>
 
   <!-- Main Arcade Application Shell -->
   <?!= include('App') ?>

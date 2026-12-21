@@ -1,0 +1,1103 @@
+<script>
+/* ============================================================================
+ * Game 10: 立体クラフト＆相似ファクトリー (Solid Craft & Similarity Factory)
+ * Global: window.MathGameSolidFactory
+ * Contract: mount(container, config, callbacks) => { destroy() }
+ * ============================================================================ */
+(function () {
+  'use strict';
+
+  const STYLE_ID = 'jma2-solid-factory-style';
+
+  function injectStyles() {
+    if (document.getElementById(STYLE_ID)) return;
+    const style = document.createElement('style');
+    style.id = STYLE_ID;
+    style.textContent = `
+      .jma2-sf-root {
+        font-family: 'Hiragino Kaku Gothic ProN', 'Yu Gothic', 'Meiryo', system-ui, -apple-system, sans-serif;
+        color: #f8fafc;
+        background:
+          linear-gradient(rgba(56, 189, 248, 0.06) 1px, transparent 1px),
+          linear-gradient(90deg, rgba(56, 189, 248, 0.06) 1px, transparent 1px),
+          linear-gradient(155deg, #071426 0%, #0b2242 54%, #0f172a 100%);
+        background-size: 24px 24px, 24px 24px, 100% 100%;
+        border-radius: 20px;
+        padding: 15px;
+        border: 2px solid rgba(56, 189, 248, 0.42);
+        box-shadow: 0 18px 44px rgba(2, 6, 23, 0.6);
+        user-select: none;
+        position: relative;
+        overflow: hidden;
+        max-width: 940px;
+        margin: 0 auto;
+        box-sizing: border-box;
+      }
+      .jma2-sf-root *, .jma2-sf-root *::before, .jma2-sf-root *::after {
+        box-sizing: border-box;
+      }
+      .jma2-sf-root.fever-mode {
+        border-color: #fbbf24;
+        box-shadow: 0 0 0 3px #fbbf24, 0 0 34px rgba(251, 191, 36, 0.55);
+      }
+
+      /* HUD */
+      .jma2-sf-hud {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        background: rgba(7, 20, 38, 0.85);
+        border: 1px solid rgba(56, 189, 248, 0.34);
+        border-radius: 14px;
+        padding: 10px 14px;
+        margin-bottom: 12px;
+      }
+      .jma2-sf-hud-group {
+        display: flex;
+        align-items: center;
+        gap: 9px;
+        flex-wrap: wrap;
+      }
+      .jma2-sf-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 5px 12px;
+        border-radius: 999px;
+        font-weight: 800;
+        font-size: 0.9rem;
+        background: rgba(30, 41, 59, 0.84);
+        border: 1px solid rgba(148, 163, 184, 0.3);
+      }
+      .jma2-sf-pill.score {
+        background: linear-gradient(135deg, rgba(245, 158, 11, 0.28), rgba(234, 179, 8, 0.14));
+        border-color: rgba(251, 191, 36, 0.58);
+        color: #fde68a;
+      }
+      .jma2-sf-pill.combo {
+        background: rgba(14, 165, 233, 0.25);
+        border-color: rgba(56, 189, 248, 0.52);
+        color: #bae6fd;
+      }
+      .jma2-sf-pill.combo.fever {
+        background: linear-gradient(135deg, #f97316, #eab308, #ec4899);
+        border-color: #fef08a;
+        color: #fff;
+        box-shadow: 0 0 18px rgba(251, 191, 36, 0.72);
+        animation: jma2SfPulse 0.7s infinite alternate;
+      }
+      @keyframes jma2SfPulse {
+        from { transform: scale(1); }
+        to { transform: scale(1.07); }
+      }
+      .jma2-sf-prog-bar {
+        width: 96px;
+        height: 8px;
+        background: rgba(148, 163, 184, 0.25);
+        border-radius: 999px;
+        overflow: hidden;
+      }
+      .jma2-sf-prog-fill {
+        height: 100%;
+        background: linear-gradient(90deg, #38bdf8, #34d399);
+        border-radius: 999px;
+        transition: width 0.35s ease;
+      }
+      .jma2-sf-btn-sm {
+        border: 1px solid rgba(56, 189, 248, 0.38);
+        background: rgba(15, 23, 42, 0.92);
+        color: #f8fafc;
+        border-radius: 10px;
+        padding: 6px 12px;
+        font-weight: 800;
+        font-size: 0.85rem;
+        cursor: pointer;
+        transition: transform 0.12s ease, background 0.15s ease;
+      }
+      .jma2-sf-btn-sm:hover { background: rgba(30, 41, 59, 0.98); transform: translateY(-1px); }
+      .jma2-sf-btn-sm.hint { border-color: rgba(250, 204, 21, 0.58); color: #fef08a; }
+      .jma2-sf-btn-sm.finish { border-color: rgba(52, 211, 153, 0.58); color: #a7f3d0; }
+      .jma2-sf-btn-sm.exit { border-color: rgba(248, 113, 113, 0.48); color: #fecaca; }
+
+      /* Buddy */
+      .jma2-sf-buddy {
+        display: flex;
+        align-items: center;
+        gap: 11px;
+        background: rgba(7, 20, 38, 0.82);
+        border: 1px solid rgba(56, 189, 248, 0.28);
+        border-radius: 14px;
+        padding: 9px 13px;
+        margin-bottom: 11px;
+      }
+      .jma2-sf-avatar {
+        width: 44px;
+        height: 44px;
+        border-radius: 50%;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 1.55rem;
+        flex-shrink: 0;
+        border: 2px solid rgba(255, 255, 255, 0.4);
+      }
+      .jma2-sf-avatar.cheer { animation: jma2SfHop 0.45s ease; }
+      @keyframes jma2SfHop {
+        0%, 100% { transform: translateY(0) scale(1); }
+        40% { transform: translateY(-7px) scale(1.1); }
+      }
+      .jma2-sf-bubble { flex: 1; font-size: 0.88rem; line-height: 1.45; color: #e2e8f0; }
+      .jma2-sf-bubble-top { display: flex; align-items: center; gap: 8px; margin-bottom: 2px; }
+      .jma2-sf-topic {
+        font-size: 0.74rem;
+        font-weight: 800;
+        padding: 2px 9px;
+        border-radius: 999px;
+        background: rgba(14, 165, 233, 0.28);
+        border: 1px solid rgba(56, 189, 248, 0.52);
+        color: #bae6fd;
+      }
+
+      .jma2-sf-hint-box {
+        display: none;
+        background: rgba(250, 204, 21, 0.14);
+        border: 1.5px solid rgba(250, 204, 21, 0.55);
+        color: #fef08a;
+        border-radius: 12px;
+        padding: 9px 13px;
+        margin-bottom: 11px;
+        font-size: 0.87rem;
+        line-height: 1.5;
+      }
+      .jma2-sf-hint-box.visible { display: block; }
+
+      /* Blueprint Factory Chamber */
+      .jma2-sf-blueprint {
+        position: relative;
+        background:
+          linear-gradient(rgba(56, 189, 248, 0.09) 1px, transparent 1px),
+          linear-gradient(90deg, rgba(56, 189, 248, 0.09) 1px, transparent 1px),
+          radial-gradient(circle at 50% 45%, #0c274a 0%, #071529 100%);
+        background-size: 20px 20px, 20px 20px, 100% 100%;
+        border: 2px solid rgba(56, 189, 248, 0.45);
+        border-radius: 18px;
+        padding: 12px 14px;
+        margin-bottom: 12px;
+        overflow: hidden;
+        transition: border-color 0.3s ease, box-shadow 0.3s ease;
+      }
+      .jma2-sf-blueprint.is-crafted {
+        border-color: #34d399;
+        box-shadow: inset 0 0 32px rgba(52, 211, 153, 0.25), 0 0 22px rgba(52, 211, 153, 0.32);
+      }
+      .jma2-sf-bp-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        margin-bottom: 6px;
+      }
+      .jma2-sf-bp-code {
+        font-family: monospace;
+        font-size: 0.78rem;
+        font-weight: 900;
+        letter-spacing: 0.06em;
+        color: #7dd3fc;
+        background: rgba(7, 20, 38, 0.8);
+        border: 1px solid rgba(56, 189, 248, 0.42);
+        border-radius: 7px;
+        padding: 3px 10px;
+      }
+      .jma2-sf-gears {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        font-size: 1.25rem;
+      }
+      .jma2-sf-gear {
+        display: inline-block;
+        transition: transform 0.3s ease;
+      }
+      .jma2-sf-blueprint.is-crafted .jma2-sf-gear-a {
+        animation: jma2SfSpinCW 1.1s linear infinite;
+      }
+      .jma2-sf-blueprint.is-crafted .jma2-sf-gear-b {
+        animation: jma2SfSpinCCW 1.1s linear infinite;
+      }
+      @keyframes jma2SfSpinCW {
+        from { transform: rotate(0deg); }
+        to { transform: rotate(360deg); }
+      }
+      @keyframes jma2SfSpinCCW {
+        from { transform: rotate(360deg); }
+        to { transform: rotate(0deg); }
+      }
+      .jma2-sf-crafted-banner {
+        position: absolute;
+        top: 12px;
+        left: 50%;
+        transform: translateX(-50%) scale(0.8);
+        opacity: 0;
+        pointer-events: none;
+        background: linear-gradient(135deg, #059669, #10b981);
+        border: 2px solid #a7f3d0;
+        color: #fff;
+        font-weight: 900;
+        font-size: 0.92rem;
+        padding: 5px 16px;
+        border-radius: 999px;
+        box-shadow: 0 0 20px rgba(16, 185, 129, 0.7);
+        transition: all 0.35s cubic-bezier(0.2, 1.3, 0.4, 1);
+        z-index: 5;
+      }
+      .jma2-sf-blueprint.is-crafted .jma2-sf-crafted-banner {
+        opacity: 1;
+        transform: translateX(-50%) scale(1);
+      }
+
+      /* 1/3 Gauge & Ratio Escalator */
+      .jma2-sf-subbar {
+        margin-top: 8px;
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: center;
+        gap: 10px;
+      }
+      .jma2-sf-third-gauge {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        background: rgba(15, 23, 42, 0.85);
+        border: 1.5px solid rgba(251, 191, 36, 0.55);
+        border-radius: 12px;
+        padding: 6px 12px;
+        font-size: 0.82rem;
+        font-weight: 800;
+        color: #fde68a;
+      }
+      .jma2-sf-third-slots {
+        display: inline-flex;
+        gap: 3px;
+      }
+      .jma2-sf-slot {
+        width: 18px;
+        height: 12px;
+        border-radius: 3px;
+        border: 1.5px solid #fbbf24;
+        background: rgba(251, 191, 36, 0.14);
+      }
+      .jma2-sf-slot.filled {
+        background: linear-gradient(135deg, #f59e0b, #fde047);
+      }
+
+      .jma2-sf-ratio-strip {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: center;
+        gap: 8px;
+        margin-top: 8px;
+      }
+      .jma2-sf-ratio-chip {
+        padding: 5px 11px;
+        border-radius: 10px;
+        font-size: 0.82rem;
+        font-weight: 900;
+        background: rgba(15, 23, 42, 0.84);
+        border: 1.5px solid rgba(148, 163, 184, 0.35);
+        color: #cbd5e1;
+      }
+      .jma2-sf-ratio-chip.active {
+        border-color: #fbbf24;
+        background: rgba(245, 158, 11, 0.22);
+        color: #fef08a;
+      }
+
+      /* Prompt & Choices */
+      .jma2-sf-prompt {
+        background: rgba(7, 20, 38, 0.86);
+        border: 1px solid rgba(56, 189, 248, 0.35);
+        border-radius: 14px;
+        padding: 11px 15px;
+        margin-bottom: 11px;
+        text-align: center;
+        font-size: 1.03rem;
+        font-weight: 800;
+        line-height: 1.5;
+      }
+      .jma2-sf-choices {
+        display: grid;
+        grid-template-columns: repeat(2, 1fr);
+        gap: 10px;
+      }
+      .jma2-sf-choice-btn {
+        cursor: pointer;
+        display: flex;
+        align-items: center;
+        gap: 11px;
+        padding: 13px 15px;
+        border-radius: 14px;
+        background: linear-gradient(145deg, rgba(15, 34, 62, 0.96), rgba(30, 58, 95, 0.86));
+        border: 2px solid rgba(56, 189, 248, 0.36);
+        color: #f8fafc;
+        font-size: 1.1rem;
+        font-weight: 900;
+        text-align: left;
+        transition: transform 0.12s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+      }
+      .jma2-sf-choice-btn:hover:not(:disabled) {
+        transform: translateY(-2px);
+        border-color: #38bdf8;
+        box-shadow: 0 6px 18px rgba(56, 189, 248, 0.28);
+      }
+      .jma2-sf-choice-btn:disabled { cursor: default; opacity: 0.9; }
+      .jma2-sf-choice-btn.is-correct {
+        background: linear-gradient(135deg, #059669, #10b981);
+        border-color: #a7f3d0;
+        color: #fff;
+        box-shadow: 0 0 20px rgba(16, 185, 129, 0.55);
+      }
+      .jma2-sf-choice-btn.is-wrong {
+        background: linear-gradient(135deg, #b91c1c, #dc2626);
+        border-color: #fca5a5;
+        color: #fff;
+      }
+      .jma2-sf-keycap {
+        width: 28px;
+        height: 28px;
+        border-radius: 8px;
+        background: rgba(255, 255, 255, 0.14);
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 0.82rem;
+        font-weight: 900;
+        flex-shrink: 0;
+      }
+
+      /* Feedback */
+      .jma2-sf-feedback {
+        display: none;
+        border-radius: 14px;
+        padding: 13px 15px;
+        margin-top: 12px;
+      }
+      .jma2-sf-feedback.visible { display: block; }
+      .jma2-sf-feedback.ok { background: rgba(22, 163, 74, 0.24); border: 2px solid #4ade80; }
+      .jma2-sf-feedback.ng { background: rgba(245, 158, 11, 0.2); border: 2px solid #fbbf24; }
+      .jma2-sf-fb-title { font-weight: 900; font-size: 1.04rem; margin-bottom: 5px; }
+      .jma2-sf-fb-body { font-size: 0.88rem; line-height: 1.55; color: #e2e8f0; margin-bottom: 10px; }
+      .jma2-sf-next-btn {
+        width: 100%;
+        border: none;
+        border-radius: 11px;
+        padding: 10px 16px;
+        font-weight: 900;
+        font-size: 0.98rem;
+        background: linear-gradient(135deg, #0284c7, #10b981);
+        color: #fff;
+        cursor: pointer;
+      }
+
+      @media (max-width: 680px) {
+        .jma2-sf-choices { grid-template-columns: 1fr; }
+      }
+    `;
+    document.head.appendChild(style);
+  }
+
+  function escapeHtml(str) {
+    return String(str == null ? '' : str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function fallbackRenderMath(str) {
+    const raw = String(str == null ? '' : str);
+    return escapeHtml(raw).replace(/\$([^$]+)\$/g, (_, inner) => {
+      const html = inner
+        .replace(/\\frac\{([^}]+)\}\{([^}]+)\}/g, '<span style="display:inline-flex;flex-direction:column;align-items:center;vertical-align:middle;font-size:0.86em;line-height:1.1;margin:0 2px;"><span style="border-bottom:1.5px solid currentColor;padding:0 3px;">$1</span><span style="padding:0 3px;">$2</span></span>')
+        .replace(/\\pi/g, 'π')
+        .replace(/\\times/g, '×')
+        .replace(/\\div/g, '÷')
+        .replace(/\^\{([^}]+)\}/g, '<sup>$1</sup>')
+        .replace(/\^(\d+)/g, '<sup>$1</sup>');
+      return '<span class="mg-math-inline">' + html + '</span>';
+    });
+  }
+
+  function buildFallbackProblems() {
+    return [
+      {
+        id: 'sf_fb_1',
+        topic: '直方体（角柱）の体積',
+        submode: 'prism',
+        prompt: '底面が $4\\text{cm} \\times 3\\text{cm}$、高さ $5\\text{cm}$ の直方体の体積は？',
+        visual_params: { base_w: 4, base_d: 3, height: 5, ask: 'volume' },
+        choices: ['$48\\text{cm}^3$', '$60\\text{cm}^3$', '$72\\text{cm}^3$', '$94\\text{cm}^3$'],
+        answer_index: 1,
+        expected: '$60\\text{cm}^3$',
+        hint: '柱体の体積 ＝ 底面積 × 高さ だよ！',
+        explanation: '底面積 = 4 × 3 = 12、体積 = 12 × 5 = 60 cm³ だよ！'
+      },
+      {
+        id: 'sf_fb_2',
+        topic: '円すいの体積',
+        submode: 'cone',
+        prompt: '底面の半径 $3\\text{cm}$、高さ $4\\text{cm}$、母線 $5\\text{cm}$ の円すいの体積は？',
+        visual_params: { radius: 3, height: 4, slant: 5, ask: 'volume' },
+        choices: ['$12\\pi\\text{cm}^3$', '$15\\pi\\text{cm}^3$', '$36\\pi\\text{cm}^3$', '$9\\pi\\text{cm}^3$'],
+        answer_index: 0,
+        expected: '$12\\pi\\text{cm}^3$',
+        hint: 'すい体の体積 ＝ 底面積 × 高さ × 1/3！ 1/3 を忘れずにね！',
+        explanation: '底面積 3²π = 9π、体積 = 9π × 4 × 1/3 = 12π cm³ だよ！'
+      },
+      {
+        id: 'sf_fb_3',
+        topic: '相似比と体積比',
+        submode: 'sim_ratio',
+        prompt: '相似比が $2 : 3$ の2つの立体がある。体積の比はいくつ？',
+        visual_params: { m: 2, n: 3, ask: 'vol_ratio', small_val: 8 },
+        choices: ['$2 : 3$', '$4 : 9$', '$6 : 9$', '$8 : 27$'],
+        answer_index: 3,
+        expected: '$8 : 27$',
+        hint: '相似比が m : n のとき、面積比は m² : n²、体積比は m³ : n³ だよ！',
+        explanation: '体積比は相似比の3乗なので 2³ : 3³ = 8 : 27 だよ！'
+      }
+    ];
+  }
+
+  function normalizeProblem(raw, idx) {
+    const p = raw || {};
+    const validModes = ['prism', 'cylinder', 'pyramid', 'cone', 'sphere', 'sim_ratio'];
+    const submode = validModes.includes(p.submode) ? p.submode : 'prism';
+    const vp = p.visual_params && typeof p.visual_params === 'object' ? p.visual_params : {};
+    const choices = Array.isArray(p.choices) && p.choices.length > 0 ? p.choices.map(String) : ['12', '24', '36', '48'];
+    const expected = p.expected != null ? String(p.expected) : choices[0];
+    let ansIdx = Number.isInteger(p.answer_index) && p.answer_index >= 0 && p.answer_index < choices.length
+      ? p.answer_index
+      : choices.findIndex((c) => c.replace(/\s+/g, '') === expected.replace(/\s+/g, ''));
+    if (ansIdx < 0) ansIdx = 0;
+
+    return {
+      id: p.id || `sf_${idx}_${Date.now()}`,
+      topic: p.topic || '空間図形＆相似比',
+      submode,
+      visual_params: vp,
+      prompt: p.prompt || '立体の計量または相似比を求めよう！',
+      choices,
+      answer_index: ansIdx,
+      expected,
+      hint: p.hint || '公式（柱体・すい体の1/3・球・相似比の2乗/3乗）を確認しよう！',
+      explanation: p.explanation || `正解は ${expected} だよ！`
+    };
+  }
+
+  /* ==========================================================================
+   * 6 Isometric Blueprint SVG Renderers (viewBox 0 0 420 218)
+   * ======================================================================== */
+  function renderPrismSVG(vp) {
+    const w = vp.base_w ?? 4;
+    const d = vp.base_d ?? 3;
+    const h = vp.height ?? 5;
+    const ask = vp.ask === 'surface' ? '表面積 = ?' : '体積 = ?';
+    return `
+      <svg viewBox="0 0 420 218" style="width:100%;max-height:220px;display:block;" aria-label="角柱（直方体）の設計図">
+        <!-- Back hidden edges -->
+        <line x1="175" y1="34" x2="175" y2="128" stroke="#38bdf8" stroke-width="1.6" stroke-dasharray="5 4" opacity="0.55"/>
+        <line x1="175" y1="128" x2="122" y2="162" stroke="#38bdf8" stroke-width="1.6" stroke-dasharray="5 4" opacity="0.55"/>
+        <line x1="175" y1="128" x2="298" y2="128" stroke="#38bdf8" stroke-width="1.6" stroke-dasharray="5 4" opacity="0.55"/>
+        <!-- Front & Side & Top faces -->
+        <polygon points="122,68 245,68 245,162 122,162" fill="rgba(56,189,248,0.22)" stroke="#7dd3fc" stroke-width="2.6" stroke-linejoin="round"/>
+        <polygon points="245,68 298,34 298,128 245,162" fill="rgba(14,165,233,0.3)" stroke="#7dd3fc" stroke-width="2.6" stroke-linejoin="round"/>
+        <polygon points="122,68 175,34 298,34 245,68" fill="rgba(125,211,252,0.34)" stroke="#bae6fd" stroke-width="2.6" stroke-linejoin="round"/>
+        <!-- Dimension Labels -->
+        <text x="184" y="184" text-anchor="middle" fill="#fde047" font-size="14" font-weight="900">横 ${w} cm</text>
+        <text x="292" y="160" text-anchor="start" fill="#6ee7b7" font-size="14" font-weight="900">奥行 ${d} cm</text>
+        <line x1="318" y1="34" x2="318" y2="128" stroke="#f472b6" stroke-width="2"/>
+        <text x="328" y="86" text-anchor="start" fill="#fbcfe8" font-size="14" font-weight="900">高さ ${h} cm</text>
+        <rect x="18" y="16" width="102" height="28" rx="8" fill="rgba(251,191,36,0.2)" stroke="#fbbf24" stroke-width="1.6"/>
+        <text x="69" y="35" text-anchor="middle" fill="#fde047" font-size="13" font-weight="900">${ask}</text>
+      </svg>
+    `;
+  }
+
+  function renderCylinderSVG(vp) {
+    const r = vp.radius ?? 3;
+    const h = vp.height ?? 6;
+    const ask = vp.ask === 'surface' ? '表面積 = ?' : '体積 = ?';
+    return `
+      <svg viewBox="0 0 420 218" style="width:100%;max-height:220px;display:block;" aria-label="円柱の設計図">
+        <!-- Cylinder body -->
+        <path d="M 145 58 L 145 154 A 65 22 0 0 0 275 154 L 275 58 Z" fill="rgba(56,189,248,0.22)" stroke="#7dd3fc" stroke-width="2.6"/>
+        <!-- Hidden back bottom curve -->
+        <path d="M 145 154 A 65 22 0 0 1 275 154" fill="none" stroke="#38bdf8" stroke-width="1.8" stroke-dasharray="5 4" opacity="0.6"/>
+        <!-- Top ellipse -->
+        <ellipse cx="210" cy="58" rx="65" ry="22" fill="rgba(125,211,252,0.34)" stroke="#bae6fd" stroke-width="2.6"/>
+        <!-- Radius line on top face -->
+        <circle cx="210" cy="58" r="3.5" fill="#fde047"/>
+        <line x1="210" y1="58" x2="275" y2="58" stroke="#fde047" stroke-width="2.8"/>
+        <text x="242" y="47" text-anchor="middle" fill="#fde047" font-size="14" font-weight="900">r = ${r} cm</text>
+        <!-- Height indicator -->
+        <line x1="296" y1="58" x2="296" y2="154" stroke="#6ee7b7" stroke-width="2.2"/>
+        <line x1="290" y1="58" x2="302" y2="58" stroke="#6ee7b7" stroke-width="2"/>
+        <line x1="290" y1="154" x2="302" y2="154" stroke="#6ee7b7" stroke-width="2"/>
+        <text x="310" y="111" fill="#6ee7b7" font-size="14" font-weight="900">高さ ${h} cm</text>
+        <rect x="18" y="16" width="102" height="28" rx="8" fill="rgba(251,191,36,0.2)" stroke="#fbbf24" stroke-width="1.6"/>
+        <text x="69" y="35" text-anchor="middle" fill="#fde047" font-size="13" font-weight="900">${ask}</text>
+      </svg>
+    `;
+  }
+
+  function renderPyramidSVG(vp) {
+    const s = vp.base_side ?? 6;
+    const h = vp.height ?? 5;
+    return `
+      <svg viewBox="0 0 420 218" style="width:100%;max-height:220px;display:block;" aria-label="正四角すいの設計図">
+        <!-- Base parallelogram -->
+        <polygon points="116,166 246,166 298,128 168,128" fill="rgba(56,189,248,0.2)" stroke="#7dd3fc" stroke-width="2.2"/>
+        <!-- Hidden back edges -->
+        <line x1="207" y1="32" x2="168" y2="128" stroke="#38bdf8" stroke-width="1.8" stroke-dasharray="5 4" opacity="0.6"/>
+        <!-- Visible faces -->
+        <polygon points="207,32 116,166 246,166" fill="rgba(56,189,248,0.24)" stroke="#bae6fd" stroke-width="2.6" stroke-linejoin="round"/>
+        <polygon points="207,32 246,166 298,128" fill="rgba(14,165,233,0.34)" stroke="#bae6fd" stroke-width="2.6" stroke-linejoin="round"/>
+        <!-- Altitude h -->
+        <line x1="207" y1="32" x2="207" y2="147" stroke="#f472b6" stroke-width="2.6" stroke-dasharray="5 3"/>
+        <polyline points="207,135 219,135 219,147" fill="none" stroke="#f472b6" stroke-width="2"/>
+        <circle cx="207" cy="147" r="3.5" fill="#f472b6"/>
+        <!-- Labels -->
+        <text x="220" y="96" fill="#fbcfe8" font-size="14" font-weight="900">h = ${h} cm</text>
+        <text x="181" y="188" text-anchor="middle" fill="#fde047" font-size="14" font-weight="900">底面の1辺 ${s} cm（正方形）</text>
+        <rect x="18" y="16" width="102" height="28" rx="8" fill="rgba(251,191,36,0.2)" stroke="#fbbf24" stroke-width="1.6"/>
+        <text x="69" y="35" text-anchor="middle" fill="#fde047" font-size="13" font-weight="900">体積 = ?</text>
+      </svg>
+    `;
+  }
+
+  function renderConeSVG(vp) {
+    const r = vp.radius ?? 3;
+    const h = vp.height ?? 4;
+    const slant = vp.slant ?? 5;
+    const ask = vp.ask === 'lateral' ? '側面積 = ?' : vp.ask === 'surface' ? '表面積 = ?' : '体積 = ?';
+    return `
+      <svg viewBox="0 0 420 218" style="width:100%;max-height:220px;display:block;" aria-label="円すいの設計図">
+        <!-- Cone body -->
+        <path d="M 210 30 L 140 156 A 70 22 0 0 0 280 156 Z" fill="rgba(56,189,248,0.24)" stroke="#bae6fd" stroke-width="2.6" stroke-linejoin="round"/>
+        <!-- Hidden back base curve -->
+        <path d="M 140 156 A 70 22 0 0 1 280 156" fill="none" stroke="#38bdf8" stroke-width="1.8" stroke-dasharray="5 4" opacity="0.6"/>
+        <!-- Slant highlight -->
+        <line x1="210" y1="30" x2="280" y2="156" stroke="#34d399" stroke-width="3.2"/>
+        <!-- Altitude & Radius -->
+        <line x1="210" y1="30" x2="210" y2="156" stroke="#f472b6" stroke-width="2.4" stroke-dasharray="5 3"/>
+        <line x1="210" y1="156" x2="280" y2="156" stroke="#fde047" stroke-width="2.8"/>
+        <polyline points="210,144 222,144 222,156" fill="none" stroke="#f472b6" stroke-width="2"/>
+        <circle cx="210" cy="156" r="3.5" fill="#fde047"/>
+        <!-- Labels -->
+        <text x="198" y="102" text-anchor="end" fill="#fbcfe8" font-size="13.5" font-weight="900">高さ ${h}</text>
+        <text x="262" y="86" fill="#6ee7b7" font-size="14" font-weight="900">母線 ${slant} cm</text>
+        <text x="245" y="190" text-anchor="middle" fill="#fde047" font-size="14" font-weight="900">半径 r = ${r} cm</text>
+        <rect x="18" y="16" width="108" height="28" rx="8" fill="rgba(251,191,36,0.2)" stroke="#fbbf24" stroke-width="1.6"/>
+        <text x="72" y="35" text-anchor="middle" fill="#fde047" font-size="13" font-weight="900">${ask}</text>
+      </svg>
+    `;
+  }
+
+  function renderSphereSVG(vp) {
+    const r = vp.radius ?? 3;
+    const ask = vp.ask === 'surface' ? '表面積 = ?' : '体積 = ?';
+    return `
+      <svg viewBox="0 0 420 218" style="width:100%;max-height:220px;display:block;" aria-label="球の設計図">
+        <defs>
+          <radialGradient id="sfSphereGrad" cx="38%" cy="32%" r="65%">
+            <stop offset="0%" stop-color="#bae6fd" stop-opacity="0.72"/>
+            <stop offset="55%" stop-color="#0284c7" stop-opacity="0.45"/>
+            <stop offset="100%" stop-color="#0c192c" stop-opacity="0.88"/>
+          </radialGradient>
+        </defs>
+        <circle cx="210" cy="112" r="76" fill="url(#sfSphereGrad)" stroke="#7dd3fc" stroke-width="2.8"/>
+        <!-- Equatorial ellipse -->
+        <path d="M 134 112 A 76 24 0 0 0 286 112" fill="none" stroke="#bae6fd" stroke-width="2.2"/>
+        <path d="M 134 112 A 76 24 0 0 1 286 112" fill="none" stroke="#38bdf8" stroke-width="1.8" stroke-dasharray="5 4" opacity="0.65"/>
+        <!-- Radius vector -->
+        <circle cx="210" cy="112" r="4" fill="#fde047"/>
+        <line x1="210" y1="112" x2="286" y2="112" stroke="#fde047" stroke-width="3"/>
+        <text x="248" y="102" text-anchor="middle" fill="#fde047" font-size="15" font-weight="900">r = ${r} cm</text>
+        <rect x="18" y="16" width="108" height="28" rx="8" fill="rgba(251,191,36,0.2)" stroke="#fbbf24" stroke-width="1.6"/>
+        <text x="72" y="35" text-anchor="middle" fill="#fde047" font-size="13" font-weight="900">${ask}</text>
+      </svg>
+    `;
+  }
+
+  function renderSimRatioSVG(vp) {
+    const m = Number(vp.m) || 2;
+    const n = Number(vp.n) || 3;
+    const ask = String(vp.ask || 'area_ratio');
+    const smallVal = vp.small_val;
+    const isVol = ask.includes('vol');
+    const isVal = ask.includes('val');
+    const unitStr = isVol ? 'cm³' : 'cm²';
+
+    return `
+      <svg viewBox="0 0 420 198" style="width:100%;max-height:200px;display:block;" aria-label="相似な立体の拡大比較">
+        <!-- Small Isometric Cube (Left) -->
+        <g transform="translate(52, 74)">
+          <polygon points="0,24 44,24 44,68 0,68" fill="rgba(56,189,248,0.28)" stroke="#7dd3fc" stroke-width="2.2"/>
+          <polygon points="44,24 64,10 64,54 44,68" fill="rgba(14,165,233,0.36)" stroke="#7dd3fc" stroke-width="2.2"/>
+          <polygon points="0,24 20,10 64,10 44,24" fill="rgba(125,211,252,0.42)" stroke="#bae6fd" stroke-width="2.2"/>
+          <text x="22" y="88" text-anchor="middle" fill="#7dd3fc" font-size="13" font-weight="900">小（辺の比 ${m}）</text>
+          ${isVal && smallVal != null ? `<text x="22" y="51" text-anchor="middle" fill="#fef08a" font-size="13" font-weight="900">${smallVal}${unitStr}</text>` : ''}
+        </g>
+
+        <!-- Center Expansion Arrow -->
+        <g transform="translate(174, 108)">
+          <line x1="0" y1="0" x2="54" y2="0" stroke="#fbbf24" stroke-width="3.5"/>
+          <polygon points="54,-8 70,0 54,8" fill="#fbbf24"/>
+          <text x="34" y="-12" text-anchor="middle" fill="#fde047" font-size="13.5" font-weight="900">相似比 ${m} : ${n}</text>
+        </g>
+
+        <!-- Large Isometric Cube (Right) -->
+        <g transform="translate(268, 36)">
+          <polygon points="0,36 74,36 74,110 0,110" fill="rgba(168,85,247,0.28)" stroke="#c084fc" stroke-width="2.6"/>
+          <polygon points="74,36 106,14 106,88 74,110" fill="rgba(139,92,246,0.38)" stroke="#c084fc" stroke-width="2.6"/>
+          <polygon points="0,36 32,14 106,14 74,36" fill="rgba(216,180,254,0.42)" stroke="#e9d5ff" stroke-width="2.6"/>
+          <text x="37" y="130" text-anchor="middle" fill="#e9d5ff" font-size="13" font-weight="900">大（辺の比 ${n}）</text>
+          <text x="37" y="80" text-anchor="middle" fill="#fde047" font-size="18" font-weight="900">?</text>
+        </g>
+      </svg>
+    `;
+  }
+
+  window.MathGameSolidFactory = {
+    mount(container, config, callbacks) {
+      injectStyles();
+      const cfg = config || {};
+      const cbs = callbacks || {};
+      const gameId = cfg.gameId || 'solid_factory';
+      const level = Number.isFinite(Number(cfg.level)) ? Number(cfg.level) : 1;
+      const mode = cfg.mode === 'endless' ? 'endless' : 'challenge';
+      const avatar = cfg.avatar || { id: 'default', name: 'クラフト工場長', icon: '🤖', color: '#0284c7' };
+
+      const renderMath = (str) => {
+        if (typeof cfg.renderMath === 'function') {
+          try { return cfg.renderMath(String(str == null ? '' : str)); } catch (_) {}
+        }
+        return fallbackRenderMath(str);
+      };
+
+      const playSfx = (name) => {
+        try {
+          if (cfg.sfx && typeof cfg.sfx.play === 'function') cfg.sfx.play(name);
+        } catch (_) {}
+      };
+
+      const rawProblems = Array.isArray(cfg.problems) && cfg.problems.length > 0
+        ? cfg.problems
+        : buildFallbackProblems();
+      const queue = rawProblems.map((p, i) => normalizeProblem(p, i));
+      const initialTotal = queue.length;
+
+      let destroyed = false;
+      const timers = new Set();
+
+      // State
+      let idx = 0;
+      let score = 0;
+      let combo = 0;
+      let maxCombo = 0;
+      let correctCount = 0;
+      let totalCount = 0;
+      let lives = 3;
+      const mistakes = [];
+      let fetchingMore = false;
+      let phase = 'playing';
+      let currentProblem = queue[0];
+
+      container.innerHTML = `
+        <div class="jma2-sf-root" id="jma2-sf-root">
+          <div class="jma2-sf-hud">
+            <div class="jma2-sf-hud-group">
+              <div class="jma2-sf-pill" id="sf-prog-pill"></div>
+              <div class="jma2-sf-prog-bar" id="sf-prog-bar">
+                <div class="jma2-sf-prog-fill" id="sf-prog-fill"></div>
+              </div>
+              <div class="jma2-sf-pill score" id="sf-score-pill">⭐ 0 pts</div>
+              <div class="jma2-sf-pill combo" id="sf-combo-pill">⚡ 0 COMBO</div>
+            </div>
+            <div class="jma2-sf-hud-group">
+              <button type="button" class="jma2-sf-btn-sm hint" id="sf-hint-btn">💡 ヒント</button>
+              <button type="button" class="jma2-sf-btn-sm finish" id="sf-finish-btn" style="display:none;">🏁 記録して終了</button>
+              <button type="button" class="jma2-sf-btn-sm exit" id="sf-exit-btn">🚪 終了</button>
+            </div>
+          </div>
+
+          <div class="jma2-sf-buddy">
+            <div class="jma2-sf-avatar" id="sf-avatar" style="background:${escapeHtml(avatar.color || '#0284c7')}">${escapeHtml(avatar.icon || '🤖')}</div>
+            <div class="jma2-sf-bubble">
+              <div class="jma2-sf-bubble-top">
+                <strong>${escapeHtml(avatar.name || 'クラフト工場長')}</strong>
+                <span class="jma2-sf-topic" id="sf-topic">立体クラフト</span>
+              </div>
+              <div id="sf-speech">ブループリントの寸法を読み取って、立体クラフトを完成させよう！</div>
+            </div>
+          </div>
+
+          <div class="jma2-sf-hint-box" id="sf-hint-box"></div>
+
+          <div class="jma2-sf-blueprint" id="sf-blueprint">
+            <div class="jma2-sf-crafted-banner">⚙️ BLUEPRINT COMPLETE!!</div>
+            <div class="jma2-sf-bp-header">
+              <span class="jma2-sf-bp-code" id="sf-bp-code">BLUEPRINT // 3D SOLID</span>
+              <span class="jma2-sf-gears" aria-hidden="true">
+                <span class="jma2-sf-gear jma2-sf-gear-a">⚙️</span>
+                <span class="jma2-sf-gear jma2-sf-gear-b">⚙️</span>
+              </span>
+            </div>
+            <div id="sf-svg-wrap"></div>
+            <div id="sf-subbar"></div>
+          </div>
+
+          <div class="jma2-sf-prompt" id="sf-prompt"></div>
+          <div class="jma2-sf-choices" id="sf-choices"></div>
+
+          <div class="jma2-sf-feedback" id="sf-feedback">
+            <div class="jma2-sf-fb-title" id="sf-fb-title"></div>
+            <div class="jma2-sf-fb-body" id="sf-fb-body"></div>
+            <button type="button" class="jma2-sf-next-btn" id="sf-next-btn">▶ 次の設計図へ (Enter)</button>
+          </div>
+        </div>
+      `;
+
+      const rootEl = container.querySelector('#jma2-sf-root');
+      const progPill = container.querySelector('#sf-prog-pill');
+      const progBar = container.querySelector('#sf-prog-bar');
+      const progFill = container.querySelector('#sf-prog-fill');
+      const scorePill = container.querySelector('#sf-score-pill');
+      const comboPill = container.querySelector('#sf-combo-pill');
+      const hintBtn = container.querySelector('#sf-hint-btn');
+      const finishBtn = container.querySelector('#sf-finish-btn');
+      const exitBtn = container.querySelector('#sf-exit-btn');
+      const avatarEl = container.querySelector('#sf-avatar');
+      const topicEl = container.querySelector('#sf-topic');
+      const speechEl = container.querySelector('#sf-speech');
+      const hintBoxEl = container.querySelector('#sf-hint-box');
+      const blueprintEl = container.querySelector('#sf-blueprint');
+      const bpCodeEl = container.querySelector('#sf-bp-code');
+      const svgWrapEl = container.querySelector('#sf-svg-wrap');
+      const subbarEl = container.querySelector('#sf-subbar');
+      const promptEl = container.querySelector('#sf-prompt');
+      const choicesEl = container.querySelector('#sf-choices');
+      const feedbackEl = container.querySelector('#sf-feedback');
+      const fbTitleEl = container.querySelector('#sf-fb-title');
+      const fbBodyEl = container.querySelector('#sf-fb-body');
+      const nextBtn = container.querySelector('#sf-next-btn');
+
+      function say(msg, cheer) {
+        speechEl.innerHTML = msg;
+        if (cheer) {
+          avatarEl.classList.remove('cheer');
+          void avatarEl.offsetWidth;
+          avatarEl.classList.add('cheer');
+        }
+      }
+
+      function updateHud() {
+        if (mode === 'challenge') {
+          const shown = Math.min(idx + 1, initialTotal);
+          progPill.textContent = `設計図 ${shown} / ${initialTotal}`;
+          progBar.style.display = 'block';
+          progFill.style.width = `${Math.round((totalCount / Math.max(1, initialTotal)) * 100)}%`;
+          finishBtn.style.display = 'none';
+        } else {
+          const hearts = '❤️'.repeat(Math.max(0, lives)) + '🖤'.repeat(Math.max(0, 3 - lives));
+          progPill.textContent = `${hearts}  製造 ${correctCount}個`;
+          progBar.style.display = 'none';
+          finishBtn.style.display = totalCount > 0 ? 'inline-block' : 'none';
+        }
+        scorePill.textContent = `⭐ ${score} pts`;
+        if (combo >= 3) {
+          comboPill.textContent = `🔥 FEVER ×2 (${combo}連続!)`;
+          comboPill.classList.add('fever');
+          rootEl.classList.add('fever-mode');
+        } else {
+          comboPill.textContent = `⚡ ${combo} COMBO`;
+          comboPill.classList.remove('fever');
+          rootEl.classList.remove('fever-mode');
+        }
+      }
+
+      function renderBlueprint(revealed) {
+        const p = currentProblem;
+        const vp = p.visual_params;
+        const codeNames = {
+          prism: 'BP-01 // PRISM（角柱）',
+          cylinder: 'BP-02 // CYLINDER（円柱）',
+          pyramid: 'BP-03 // PYRAMID（角すい）',
+          cone: 'BP-04 // CONE（円すい）',
+          sphere: 'BP-05 // SPHERE（球）',
+          sim_ratio: 'BP-06 // SIMILARITY SCALER（相似比）'
+        };
+        bpCodeEl.textContent = codeNames[p.submode] || 'BLUEPRINT // 3D SOLID';
+
+        if (p.submode === 'prism') svgWrapEl.innerHTML = renderPrismSVG(vp);
+        else if (p.submode === 'cylinder') svgWrapEl.innerHTML = renderCylinderSVG(vp);
+        else if (p.submode === 'pyramid') svgWrapEl.innerHTML = renderPyramidSVG(vp);
+        else if (p.submode === 'cone') svgWrapEl.innerHTML = renderConeSVG(vp);
+        else if (p.submode === 'sphere') svgWrapEl.innerHTML = renderSphereSVG(vp);
+        else svgWrapEl.innerHTML = renderSimRatioSVG(vp);
+
+        // Subbar special math visualizers
+        if (p.submode === 'pyramid' || (p.submode === 'cone' && vp.ask === 'volume')) {
+          subbarEl.innerHTML = `
+            <div class="jma2-sf-subbar">
+              <div class="jma2-sf-third-gauge">
+                <span>🧪 柱体の 1/3 ゲージ：</span>
+                <span class="jma2-sf-third-slots">
+                  <span class="jma2-sf-slot filled"></span>
+                  <span class="jma2-sf-slot"></span>
+                  <span class="jma2-sf-slot"></span>
+                </span>
+                <span>すい体は柱体の <strong>× 1/3</strong>！</span>
+              </div>
+            </div>
+          `;
+        } else if (p.submode === 'cone') {
+          subbarEl.innerHTML = `
+            <div class="jma2-sf-subbar">
+              <div class="jma2-sf-third-gauge">
+                <span>📐 円すいの側面積ワザ： <strong>π × 母線 × 半径</strong>！</span>
+              </div>
+            </div>
+          `;
+        } else if (p.submode === 'sim_ratio') {
+          const m = Number(vp.m) || 2;
+          const n = Number(vp.n) || 3;
+          const isArea = String(vp.ask || '').includes('area');
+          const isVol = String(vp.ask || '').includes('vol');
+          subbarEl.innerHTML = `
+            <div class="jma2-sf-ratio-strip">
+              <span class="jma2-sf-ratio-chip">📏 辺の比：${m} : ${n}</span>
+              <span class="jma2-sf-ratio-chip${isArea ? ' active' : ''}">🟧 面積比：${revealed ? `${m * m} : ${n * n}` : 'm² : n²'}</span>
+              <span class="jma2-sf-ratio-chip${isVol ? ' active' : ''}">🧊 体積比：${revealed ? `${m * m * m} : ${n * n * n}` : 'm³ : n³'}</span>
+            </div>
+          `;
+        } else {
+          subbarEl.innerHTML = '';
+        }
+      }
+
+      function maybeFetchMore() {
+        if (mode !== 'endless' || fetchingMore || destroyed) return;
+        if (queue.length - idx > 3) return;
+        if (typeof cfg.fetchMoreProblems === 'function') {
+          fetchingMore = true;
+          Promise.resolve(cfg.fetchMoreProblems())
+            .then((more) => {
+              if (destroyed) return;
+              const list = Array.isArray(more) ? more : (more && Array.isArray(more.problems) ? more.problems : []);
+              if (list.length > 0) {
+                list.forEach((p, i) => queue.push(normalizeProblem(p, queue.length + i)));
+              }
+            })
+            .catch(() => {})
+            .finally(() => { fetchingMore = false; });
+        }
+      }
+
+      function finishGame() {
+        if (phase === 'ended' || destroyed) return;
+        phase = 'ended';
+        playSfx('clear');
+        const summary = {
+          game_id: gameId,
+          level,
+          mode,
+          score,
+          max_combo: maxCombo,
+          correct_count: correctCount,
+          total_count: totalCount,
+          mistakes: mistakes.slice()
+        };
+        if (typeof cbs.onFinish === 'function') cbs.onFinish(summary);
+      }
+
+      function submitChoice(choiceIdx) {
+        if (phase !== 'playing' || destroyed) return;
+        const p = currentProblem;
+        if (choiceIdx < 0 || choiceIdx >= p.choices.length) return;
+
+        phase = 'feedback';
+        const isCorrect = choiceIdx === p.answer_index;
+        const btns = choicesEl.querySelectorAll('.jma2-sf-choice-btn');
+        btns.forEach((b, i) => {
+          b.disabled = true;
+          if (i === p.answer_index) b.classList.add('is-correct');
+          else if (i === choiceIdx && !isCorrect) b.classList.add('is-wrong');
+        });
+
+        renderBlueprint(true);
+
+        totalCount += 1;
+        if (isCorrect) {
+          correctCount += 1;
+          combo += 1;
+          if (combo > maxCombo) maxCombo = combo;
+          const mult = combo >= 3 ? 2 : 1;
+          const gained = (100 + Math.min(80, (combo - 1) * 20)) * mult;
+          score += gained;
+
+          blueprintEl.classList.add('is-crafted');
+
+          if (combo === 3) {
+            playSfx('fever');
+            say('🔥 <strong>FEVER ×2 突入!!</strong> 工場ギアがフル回転！立体マスターだね！！', true);
+          } else if (combo > 3) {
+            playSfx('combo');
+            say(`${combo}連続クラフト成功！完璧な空間図形エンジニアだ！✨`, true);
+          } else {
+            playSfx('correct');
+            say(`ウィーン！設計図どおりに立体クラフトが完成したよ！（+${gained} pts）`, true);
+          }
+
+          feedbackEl.className = 'jma2-sf-feedback visible ok';
+          fbTitleEl.textContent = `⚙️ 立体クラフト完成！（+${gained} pts${mult === 2 ? ' 🔥FEVER×2' : ''}）`;
+          fbBodyEl.innerHTML = renderMath(p.explanation);
+        } else {
+          combo = 0;
+          if (mode === 'endless') lives = Math.max(0, lives - 1);
+          mistakes.push({
+            id: p.id,
+            prompt: p.prompt,
+            expected: p.expected,
+            user_answer: String(p.choices[choiceIdx] || ''),
+            hint: p.hint,
+            explanation: p.explanation,
+            topic: p.topic
+          });
+          playSfx('wrong');
+          say('おしい！公式（1/3 や π、2乗・3乗の比）を解説で確認して次の設計図へ進もう！', false);
+
+          feedbackEl.className = 'jma2-sf-feedback visible ng';
+          fbTitleEl.innerHTML = `💡 おしい！正解は ${renderMath(p.expected)} だよ！`;
+          fbBodyEl.innerHTML = renderMath(p.explanation);
+        }
+
+        const willEnd = (mode === 'endless' && lives <= 0) ||
+          (mode === 'challenge' && idx + 1 >= initialTotal);
+        nextBtn.textContent = willEnd ? '🏆 結果を見る (Enter)' : '▶ 次の設計図へ (Enter)';
+        updateHud();
+      }
+
+      function advanceNext() {
+        if (phase !== 'feedback' || destroyed) return;
+        playSfx('click');
+        if (mode === 'endless' && lives <= 0) {
+          finishGame();
+          return;
+        }
+        if (mode === 'challenge' && idx + 1 >= initialTotal) {
+          finishGame();
+          return;
+        }
+        idx += 1;
+        maybeFetchMore();
+        loadProblem();
+      }
+
+      function loadProblem() {
+        if (destroyed) return;
+        if (idx >= queue.length) {
+          if (mode === 'endless') {
+            buildFallbackProblems().forEach((p, i) => queue.push(normalizeProblem(p, queue.length + i)));
+          } else {
+            finishGame();
+            return;
+          }
+        }
+        currentProblem = queue[idx];
+        phase = 'playing';
+
+        blueprintEl.classList.remove('is-crafted');
+        topicEl.textContent = currentProblem.topic;
+        promptEl.innerHTML = renderMath(currentProblem.prompt);
+        hintBoxEl.classList.remove('visible');
+        hintBoxEl.innerHTML = `💡 <strong>ヒント：</strong>${renderMath(currentProblem.hint)}`;
+        feedbackEl.className = 'jma2-sf-feedback';
+
+        renderBlueprint(false);
+
+        choicesEl.innerHTML = currentProblem.choices.map((ch, i) => `
+          <button type="button" class="jma2-sf-choice-btn" data-idx="${i}">
+            <span class="jma2-sf-keycap">${i + 1}</span>
+            <span>${renderMath(ch)}</span>
+          </button>
+        `).join('');
+        choicesEl.querySelectorAll('.jma2-sf-choice-btn').forEach((btn) => {
+          btn.addEventListener('click', () => submitChoice(Number(btn.getAttribute('data-idx'))));
+        });
+
+        const msg = currentProblem.submode === 'sim_ratio'
+          ? '相似比 m : n から、面積比（2乗）や体積比（3乗）を見抜こう！'
+          : (currentProblem.submode === 'pyramid' || currentProblem.submode === 'cone')
+            ? 'すい体の体積は「柱体の 1/3」だよ！寸法ラベルをしっかりチェックしよう！'
+            : '設計図の寸法を確認して、正しい数値を選ぼう！[1〜4]キーでも解答できるよ！';
+        say(msg, false);
+        updateHud();
+      }
+
+      nextBtn.addEventListener('click', advanceNext);
+      hintBtn.addEventListener('click', () => {
+        playSfx('click');
+        hintBoxEl.classList.toggle('visible');
+        if (hintBoxEl.classList.contains('visible')) {
+          say('ヒントを開いたよ！公式に寸法を当てはめてみよう！', false);
+        }
+      });
+      finishBtn.addEventListener('click', finishGame);
+      exitBtn.addEventListener('click', () => {
+        playSfx('click');
+        destroy();
+        if (typeof cbs.onExit === 'function') cbs.onExit();
+      });
+
+      function onKeyDown(e) {
+        if (destroyed) return;
+        if (e.ctrlKey || e.metaKey || e.altKey) return;
+        const tag = e.target && e.target.tagName;
+        if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+
+        if (phase === 'feedback') {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            advanceNext();
+          }
+          return;
+        }
+        if (phase === 'playing' && ['1', '2', '3', '4'].includes(e.key)) {
+          e.preventDefault();
+          submitChoice(Number(e.key) - 1);
+        }
+      }
+
+      window.addEventListener('keydown', onKeyDown);
+
+      function destroy() {
+        if (destroyed) return;
+        destroyed = true;
+        timers.forEach((id) => clearTimeout(id));
+        timers.clear();
+        window.removeEventListener('keydown', onKeyDown);
+        container.innerHTML = '';
+      }
+
+      loadProblem();
+      return { destroy };
+    }
+  };
+})();
+
+</script>
