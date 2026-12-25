@@ -654,3 +654,27 @@ function gasResolveRevenge(studentKey, mistakeId, fullProgressJson) {
     return { ok: false, error: String(err && err.message ? err.message : err) };
   }
 }
+
+/**
+ * 先生用：スプレッドシートの4管理シートを今すぐ作成・初期化して確認する
+ * （Apps Script 上部のプルダウンから setupSpreadsheet を選んで ▶ 実行できます）
+ */
+function setupSpreadsheet() {
+  var ss = getOrCreateSpreadsheet_();
+  Logger.log('✅ 初期化完了: ' + ss.getName() + ' / URL: ' + ss.getUrl());
+  return { ok: true, name: ss.getName(), url: ss.getUrl(), id: ss.getId() };
+}
+
+/**
+ * 任意：特定のスプレッドシートIDを手動で紐付けたい場合に使用
+ */
+function setSpreadsheet(spreadsheetId) {
+  if (!spreadsheetId) {
+    return setupSpreadsheet();
+  }
+  var ss = SpreadsheetApp.openById(String(spreadsheetId).trim());
+  PropertiesService.getScriptProperties().setProperty(JMA2_CONFIG.SPREADSHEET_PROP_KEY, ss.getId());
+  ensureSheets_(ss);
+  Logger.log('✅ スプレッドシートを紐付けました: ' + ss.getName() + ' / URL: ' + ss.getUrl());
+  return { ok: true, name: ss.getName(), url: ss.getUrl(), id: ss.getId() };
+}
