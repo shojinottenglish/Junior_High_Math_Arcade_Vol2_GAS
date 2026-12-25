@@ -53,13 +53,66 @@ var JMA2_CONFIG = {
  * Webアプリ GET ハンドラ
  */
 function doGet(e) {
-  var template = HtmlService.createTemplateFromFile('Index');
-  return template
-    .evaluate()
+  var forceRefresh = Boolean(e && e.parameter && e.parameter.refresh === '1');
+  var htmlStr = '';
+  try {
+    htmlStr = HtmlService.createTemplateFromFile('Index').evaluate().getContent();
+  } catch (_noLocalIndex) {
+    htmlStr = fetchBundledAppHtml_(forceRefresh);
+  }
+  return HtmlService.createHtmlOutput(htmlStr)
     .setTitle('中学数学アーケード Vol.2 — 全10大ゲーム・中学数学まるごと完全版')
     .addMetaTag('viewport', 'width=device-width, initial-scale=1.0')
     .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
 }
+
+var DIST_APP_HTML_URL = 'https://raw.githubusercontent.com/shojinottenglish/Junior_High_Math_Arcade_Vol2_GAS/main/dist/app.html';
+
+/**
+ * Code.gs だけの1ファイル貼り付け時に GitHub の結合済み dist/app.html を取得＆分割キャッシュする
+ */
+function fetchBundledAppHtml_(forceRefresh) {
+  var cacheKeyPrefix = 'JMA2_ARCADE_HTML_V1_';
+  var cache = CacheService.getScriptCache();
+  if (!forceRefresh) {
+    try {
+      var metaRaw = cache.get(cacheKeyPrefix + 'META');
+      if (metaRaw) {
+        var meta = JSON.parse(metaRaw);
+        var keys = [];
+        for (var i = 0; i < meta.count; i++) keys.push(cacheKeyPrefix + i);
+        var parts = cache.getAll(keys);
+        var joined = '';
+        var ok = true;
+        for (var j = 0; j < meta.count; j++) {
+          if (typeof parts[cacheKeyPrefix + j] !== 'string') { ok = false; break; }
+          joined += parts[cacheKeyPrefix + j];
+        }
+        if (ok && joined.length > 1000) return joined;
+      }
+    } catch (_cacheReadErr) {}
+  }
+
+  var resp = UrlFetchApp.fetch(DIST_APP_HTML_URL, { muteHttpExceptions: true });
+  if (resp.getResponseCode() !== 200) {
+    throw new Error('アプリHTMLの取得に失敗しました (HTTP ' + resp.getResponseCode() + ')');
+  }
+  var html = resp.getContentText('UTF-8');
+
+  try {
+    var chunkSize = 24000;
+    var count = Math.ceil(html.length / chunkSize);
+    var toPut = {};
+    toPut[cacheKeyPrefix + 'META'] = JSON.stringify({ count: count });
+    for (var k = 0; k < count; k++) {
+      toPut[cacheKeyPrefix + k] = html.slice(k * chunkSize, (k + 1) * chunkSize);
+    }
+    cache.putAll(toPut, 21600);
+  } catch (_cacheWriteErr) {}
+
+  return html;
+}
+
 
 /**
  * HTMLパーシャル展開ヘルパー (Index.html 内の <?!= include('...') ?> から呼ばれる)
