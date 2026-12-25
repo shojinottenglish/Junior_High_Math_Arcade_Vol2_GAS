@@ -1,3 +1,12 @@
+// =========================================================================
+// 🔐 パスコード管理設定（ここだけでON/OFFや初期パスコードを変更できます）
+//   ※ 複数発行・クラス別パスコード・有効期限・利用停止は、自動作成される
+//     スプレッドシートの「パスコード管理」シートからいつでも編集できます！
+//     （シートを書き換えるだけで再デプロイ不要・即座に反映されます）
+// =========================================================================
+var REQUIRE_PASSCODE = true;       // true: パスコード必須 / false: パスコードなしで誰でも利用可
+var DEFAULT_PASSCODE = 'math2026'; // 初期パスコード（自由に変更OK）
+
 /**
  * 中学数学ゲームアーケード Vol.2.5 — Google Apps Script サーバーサイド (Code.gs)
  * ============================================================================
@@ -72,7 +81,7 @@ var DIST_APP_HTML_URL = 'https://raw.githubusercontent.com/shojinottenglish/Juni
  * Code.gs だけの1ファイル貼り付け時に GitHub の結合済み dist/app.html を取得＆分割キャッシュする
  */
 function fetchBundledAppHtml_(forceRefresh) {
-  var cacheKeyPrefix = 'JMA2_ARCADE_HTML_V1_';
+  var cacheKeyPrefix = 'JMA2_ARCADE_HTML_V2_';
   var cache = CacheService.getScriptCache();
   if (!forceRefresh) {
     try {
@@ -159,6 +168,7 @@ function getOrCreateSpreadsheet_() {
   }
 
   ensureSheets_(ss);
+  ensurePasscodeSheet_(ss);
   return ss;
 }
 
@@ -677,4 +687,137 @@ function setSpreadsheet(spreadsheetId) {
   ensureSheets_(ss);
   Logger.log('✅ スプレッドシートを紐付けました: ' + ss.getName() + ' / URL: ' + ss.getUrl());
   return { ok: true, name: ss.getName(), url: ss.getUrl(), id: ss.getId() };
+}
+
+// =========================================================================
+// 🔐 パスコード管理シート自動作成＆サーバー側検証エンジン
+// =========================================================================
+
+var SHEET_PASSCODE_MGMT = 'パスコード管理';
+
+function ensurePasscodeSheet_(ss) {
+  if (!ss) return null;
+  var sheet = ss.getSheetByName(SHEET_PASSCODE_MGMT);
+  if (!sheet) {
+    sheet = ss.insertSheet(SHEET_PASSCODE_MGMT);
+    var headers = ['パスコード', 'クラス・グループ', '状態（有効/停止）', '有効期限（YYYY-MM-DD）', 'メモ', '最終利用日時', '利用回数'];
+    sheet.getRange(1, 1, 1, headers.length).setValues([headers]);
+    sheet.getRange(1, 1, 1, headers.length)
+      .setBackground('#0f766e')
+      .setFontColor('#ffffff')
+      .setFontWeight('bold')
+      .setHorizontalAlignment('center');
+    sheet.setFrozenRows(1);
+    sheet.setColumnWidth(1, 150);
+    sheet.setColumnWidth(2, 140);
+    sheet.setColumnWidth(3, 130);
+    sheet.setColumnWidth(4, 170);
+    sheet.setColumnWidth(5, 280);
+    sheet.setColumnWidth(6, 170);
+    sheet.setColumnWidth(7, 90);
+    var initCode = (typeof DEFAULT_PASSCODE === 'string' && DEFAULT_PASSCODE.trim()) ? DEFAULT_PASSCODE.trim() : 'math2026';
+    sheet.appendRow([initCode, '共通', '有効', '', '初期パスコード（この行を書き換えたり行を追加して自由に管理できます）', '', 0]);
+  }
+  return sheet;
+}
+
+function normalizePasscode_(raw) {
+  return String(raw == null ? '' : raw)
+    .replace(/[Ａ-Ｚａ-ｚ０-９]/g, function (s) { return String.fromCharCode(s.charCodeAt(0) - 0xFEE0); })
+    .replace(/[ー−－]/g, '-')
+    .replace(/\s+/g, '')
+    .trim()
+    .toLowerCase();
+}
+
+function parsePasscodeExpiry_(val) {
+  if (!val) return null;
+  if (val instanceof Date && !isNaN(val.getTime())) {
+    var d = new Date(val.getFullYear(), val.getMonth(), val.getDate(), 23, 59, 59, 999);
+    return d.getTime();
+  }
+  var s = String(val).trim().replace(/\//g, '-');
+  var m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+  if (!m) return null;
+  var dt = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), 23, 59, 59, 999);
+  return isNaN(dt.getTime()) ? null : dt.getTime();
+}
+
+function verifyPasscodeInternal_(ss, rawCode, bumpUsage) {
+  if (!REQUIRE_PASSCODE) {
+    return { ok: true, required: false, groupName: '', message: 'パスコード不要モードです。' };
+  }
+  var sheet = ensurePasscodeSheet_(ss);
+  var normInput = normalizePasscode_(rawCode);
+  if (!normInput) {
+    return { ok: false, required: true, reason: 'EMPTY', message: '先生から伝えられたパスコードを入力してください。' };
+  }
+  var lastRow = sheet.getLastRow();
+  if (lastRow < 2) {
+    return { ok: false, required: true, reason: 'NO_CODES', message: '「パスコード管理」シートに有効なパスコードが登録されていません。' };
+  }
+  var values = sheet.getRange(2, 1, lastRow - 1, 7).getValues();
+  var nowMs = new Date().getTime();
+  for (var i = 0; i < values.length; i++) {
+    var row = values[i];
+    var rowCode = normalizePasscode_(row[0]);
+    if (!rowCode || rowCode !== normInput) continue;
+
+    var groupName = String(row[1] == null ? '' : row[1]).trim();
+    var statusStr = String(row[2] == null ? '' : row[2]).trim().toLowerCase();
+    var isStopped = (statusStr === '停止' || statusStr === '無効' || statusStr === 'off' || statusStr === 'false' || statusStr === '0');
+    if (isStopped) {
+      return { ok: false, required: true, reason: 'DISABLED', message: 'このパスコードは現在「停止」になっています。先生に新しいパスコードを確認してください。' };
+    }
+    var expMs = parsePasscodeExpiry_(row[3]);
+    if (expMs !== null && nowMs > expMs) {
+      return { ok: false, required: true, reason: 'EXPIRED', message: 'このパスコードの有効期限が切れています。先生に新しいパスコードを確認してください。' };
+    }
+    if (bumpUsage) {
+      try {
+        var nowStr = Utilities.formatDate(new Date(), 'Asia/Tokyo', 'yyyy-MM-dd HH:mm:ss');
+        var cnt = Number(row[6] || 0) + 1;
+        sheet.getRange(i + 2, 6, 1, 2).setValues([[nowStr, cnt]]);
+      } catch (_e) {}
+    }
+    return {
+      ok: true,
+      required: true,
+      groupName: (groupName && groupName !== '共通') ? groupName : '',
+      label: groupName || '認証済み',
+      message: 'パスコード認証に成功しました！'
+    };
+  }
+  return { ok: false, required: true, reason: 'MISMATCH', message: 'パスコードが違います。半角・全角や打ち間違いを確認してもう一度入力してください。' };
+}
+
+/**
+ * クライアント起動時：パスコード必須設定を確認する
+ */
+function gasGetPasscodeConfig() {
+  var ss = getOrCreateSpreadsheet_();
+  ensurePasscodeSheet_(ss);
+  return {
+    ok: true,
+    required: Boolean(REQUIRE_PASSCODE)
+  };
+}
+
+/**
+ * クライアント認証：入力されたパスコードを「パスコード管理」シートで検証する
+ */
+function gasVerifyPasscode(rawCode) {
+  var lock = LockService.getScriptLock();
+  var locked = false;
+  try {
+    locked = lock.tryLock(8000);
+    var ss = getOrCreateSpreadsheet_();
+    return verifyPasscodeInternal_(ss, rawCode, true);
+  } catch (err) {
+    return { ok: false, required: true, reason: 'ERROR', message: '認証処理でエラーが発生しました: ' + String(err) };
+  } finally {
+    if (locked) {
+      try { lock.releaseLock(); } catch (_e) {}
+    }
+  }
 }

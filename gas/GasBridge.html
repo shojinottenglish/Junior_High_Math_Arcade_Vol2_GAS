@@ -979,4 +979,218 @@
     handleVirtualApi: handleVirtualApi
   };
 })(typeof window !== "undefined" ? window : globalThis);
+
+
+(function (global) {
+  "use strict";
+  var STORAGE_KEY = "jma2_gas_passcode_v1";
+  var APP_LABEL = "中学数学ゲームアーケード Vol.2（全10大ゲーム）";
+
+  function isGasRuntime() {
+    try {
+      return typeof global.google !== "undefined" &&
+        Boolean(global.google && global.google.script && global.google.script.run);
+    } catch (_e) {
+      return false;
+    }
+  }
+
+  function isTestMode() {
+    try {
+      return typeof global.location !== "undefined" &&
+        /[?&]test_passcode=1\b/.test(String(global.location.search || ""));
+    } catch (_e) {
+      return false;
+    }
+  }
+
+  function shouldEnforceGate() {
+    return isGasRuntime() || isTestMode();
+  }
+
+  function callServer(fnName, arg) {
+    return new Promise(function (resolve, reject) {
+      if (isGasRuntime()) {
+        try {
+          var runner = global.google.script.run
+            .withSuccessHandler(resolve)
+            .withFailureHandler(reject);
+          if (typeof runner[fnName] !== "function") {
+            resolve({ ok: true, required: false });
+            return;
+          }
+          if (arg === undefined) runner[fnName]();
+          else runner[fnName](arg);
+        } catch (err) {
+          reject(err);
+        }
+        return;
+      }
+      // Local test mode (?test_passcode=1)
+      if (fnName === "gasGetPasscodeConfig") {
+        resolve({ ok: true, required: true });
+      } else if (fnName === "gasVerifyPasscode") {
+        var norm = String(arg || "").trim().toLowerCase();
+        if (norm === "math2026") {
+          resolve({ ok: true, required: true, groupName: "テスト組", message: "認証成功！" });
+        } else {
+          resolve({ ok: false, required: true, message: "パスコードが違います（テスト用: math2026）" });
+        }
+      }
+    });
+  }
+
+  function applyGroupName(groupName) {
+    if (!groupName) return;
+    try {
+      global.__GAS_PASSCODE_GROUP__ = groupName;
+      var classInput = document.getElementById("input-class-name");
+      if (classInput && !classInput.value) {
+        classInput.value = groupName;
+        classInput.dispatchEvent(new Event("change", { bubbles: true }));
+      }
+    } catch (_e) {}
+  }
+
+  function removeGate() {
+    var el = document.getElementById("gas-passcode-gate");
+    if (el && el.parentNode) el.parentNode.removeChild(el);
+    if (document.body) document.body.style.overflow = "";
+  }
+
+  function mountGate(initialMsg) {
+    if (typeof document === "undefined" || !document.body) return;
+    if (document.getElementById("gas-passcode-gate")) {
+      var errEl = document.getElementById("gas-pc-err");
+      if (errEl && initialMsg) errEl.textContent = initialMsg;
+      return;
+    }
+
+    var wrap = document.createElement("div");
+    wrap.id = "gas-passcode-gate";
+    wrap.setAttribute("role", "dialog");
+    wrap.setAttribute("aria-modal", "true");
+    wrap.setAttribute("aria-label", "パスコード認証");
+    wrap.style.cssText = [
+      "position:fixed", "inset:0", "z-index:999999",
+      "background:linear-gradient(160deg,#f6f4ee 0%,#e8f2ef 100%)",
+      "display:flex", "align-items:center", "justify-content:center",
+      "padding:20px", "font-family:sans-serif", "color:#1e293b"
+    ].join(";");
+
+    wrap.innerHTML =
+      '<div style="width:100%;max-width:440px;background:#ffffff;border:2px solid #0f766e;border-radius:18px;padding:28px 24px;box-shadow:0 18px 48px rgba(15,23,42,0.14);text-align:center;">' +
+        '<div style="font-size:44px;line-height:1;margin-bottom:10px;">🔐</div>' +
+        '<div style="display:inline-block;background:#e6f4f1;color:#0f766e;font-weight:800;font-size:12px;padding:4px 12px;border-radius:999px;margin-bottom:8px;">クラス限定アクセス</div>' +
+        '<h2 style="margin:0 0 8px;font-size:20px;font-weight:900;color:#0f172a;">' + APP_LABEL + '</h2>' +
+        '<p id="gas-pc-desc" style="margin:0 0 18px;font-size:14px;color:#475569;line-height:1.6;">先生から伝えられた <strong>パスコード</strong> を入力してスタートしよう！</p>' +
+        '<form id="gas-pc-form" style="display:grid;gap:12px;">' +
+          '<input id="gas-pc-input" type="password" inputmode="text" autocomplete="off" placeholder="パスコードを入力" style="width:100%;box-sizing:border-box;padding:13px 16px;font-size:18px;font-weight:700;text-align:center;letter-spacing:0.08em;border:2px solid #cbd5e1;border-radius:12px;outline:none;color:#0f172a;background:#f8fafc;">' +
+          '<label style="display:inline-flex;align-items:center;justify-content:center;gap:6px;font-size:12px;color:#64748b;cursor:pointer;"><input id="gas-pc-show" type="checkbox"> 入力した文字を表示する</label>' +
+          '<div id="gas-pc-err" style="min-height:20px;font-size:13px;font-weight:700;color:#dc2626;">' + (initialMsg ? String(initialMsg).replace(/</g, "&lt;") : "") + '</div>' +
+          '<button id="gas-pc-submit" type="submit" style="width:100%;padding:13px 18px;font-size:16px;font-weight:800;color:#ffffff;background:#0f766e;border:none;border-radius:12px;cursor:pointer;">🔓 入室してスタート</button>' +
+        '</form>' +
+        '<p style="margin:16px 0 0;font-size:11px;color:#94a3b8;line-height:1.5;">※ パスコードは先生のスプレッドシート「パスコード管理」で管理されています。</p>' +
+      '</div>';
+
+    document.body.style.overflow = "hidden";
+    document.body.appendChild(wrap);
+
+    var inp = document.getElementById("gas-pc-input");
+    var showCb = document.getElementById("gas-pc-show");
+    var errEl = document.getElementById("gas-pc-err");
+    var btn = document.getElementById("gas-pc-submit");
+    var form = document.getElementById("gas-pc-form");
+
+    if (showCb && inp) {
+      showCb.addEventListener("change", function () {
+        inp.type = showCb.checked ? "text" : "password";
+      });
+    }
+    if (inp) setTimeout(function () { try { inp.focus(); } catch (_e) {} }, 60);
+
+    if (form) {
+      form.addEventListener("submit", function (ev) {
+        ev.preventDefault();
+        var code = (inp ? inp.value : "").trim();
+        if (!code) {
+          if (errEl) errEl.textContent = "パスコードを入力してください。";
+          return;
+        }
+        if (btn) { btn.disabled = true; btn.textContent = "確認中…"; }
+        if (errEl) errEl.textContent = "";
+        callServer("gasVerifyPasscode", code).then(function (res) {
+          if (res && res.ok) {
+            try { localStorage.setItem(STORAGE_KEY, code); } catch (_e) {}
+            applyGroupName(res.groupName);
+            removeGate();
+          } else {
+            if (errEl) errEl.textContent = (res && res.message) || "パスコードが違います。";
+            if (btn) { btn.disabled = false; btn.textContent = "🔓 入室してスタート"; }
+            if (inp) { inp.select(); inp.focus(); }
+          }
+        }).catch(function (err) {
+          if (errEl) errEl.textContent = "確認に失敗しました: " + String(err);
+          if (btn) { btn.disabled = false; btn.textContent = "🔓 入室してスタート"; }
+        });
+      });
+    }
+  }
+
+  function bootGate() {
+    if (!shouldEnforceGate()) return;
+    mountGate("認証を確認しています…");
+    var btn = document.getElementById("gas-pc-submit");
+    var errEl = document.getElementById("gas-pc-err");
+    if (errEl) { errEl.style.color = "#0f766e"; }
+
+    callServer("gasGetPasscodeConfig").then(function (cfg) {
+      if (!cfg || !cfg.required) {
+        removeGate();
+        return;
+      }
+      var saved = "";
+      try { saved = localStorage.getItem(STORAGE_KEY) || ""; } catch (_e) {}
+      if (!saved) {
+        if (errEl) { errEl.style.color = "#dc2626"; errEl.textContent = ""; }
+        return;
+      }
+      if (btn) btn.disabled = true;
+      callServer("gasVerifyPasscode", saved).then(function (res) {
+        if (res && res.ok) {
+          applyGroupName(res.groupName);
+          removeGate();
+        } else {
+          try { localStorage.removeItem(STORAGE_KEY); } catch (_e) {}
+          if (errEl) {
+            errEl.style.color = "#dc2626";
+            errEl.textContent = (res && res.message) || "パスコードの再入力が必要です。";
+          }
+          if (btn) btn.disabled = false;
+        }
+      }).catch(function () {
+        if (errEl) { errEl.style.color = "#dc2626"; errEl.textContent = ""; }
+        if (btn) btn.disabled = false;
+      });
+    }).catch(function () {
+      if (errEl) { errEl.style.color = "#dc2626"; errEl.textContent = ""; }
+    });
+  }
+
+  global.GasPasscodeGate = {
+    boot: bootGate,
+    logout: function () {
+      try { localStorage.removeItem(STORAGE_KEY); } catch (_e) {}
+      mountGate("ログアウトしました。パスコードを入力してください。");
+    }
+  };
+
+  if (typeof document !== "undefined") {
+    if (document.readyState === "loading") {
+      document.addEventListener("DOMContentLoaded", bootGate);
+    } else {
+      bootGate();
+    }
+  }
+})(typeof window !== "undefined" ? window : globalThis);
 </script>
